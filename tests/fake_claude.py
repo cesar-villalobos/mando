@@ -104,6 +104,16 @@ class FakeClient:
             yield text(f"Recibí {len(self.images)} imagen(es): {', '.join(self.images)} · «{self.prompt}»")
             yield result("66666666-6666-6666-6666-666666666666")
             return
+        if SCENARIO == "varios":
+            # Pide dos a la vez (en paralelo) y después dos más, una tras otra
+            a, b = await asyncio.gather(self.use_tool("Bash", {"command": "pytest -q"}),
+                                        self.use_tool("Bash", {"command": "ruff check"}))
+            await asyncio.sleep(DELAY)   # «corren» los dos comandos
+            c = await self.use_tool("Bash", {"command": "git status"})
+            d = await self.use_tool("Write", {"file_path": str(Path(self.o.cwd) / "x.txt"), "content": "x"})
+            yield text("Resultados: " + " ".join(type(r).__name__.replace("PermissionResult", "") for r in (a, b, c, d)))
+            yield result("12121212-1212-1212-1212-121212121212")
+            return
         if SCENARIO == "plan":
             plan = "## Plan\n1. Revisar `auth/login.py`\n2. Agregar validación del token\n3. Escribir pruebas"
             r = await self.o.can_use_tool("ExitPlanMode", {"plan": plan}, None)

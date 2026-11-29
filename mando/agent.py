@@ -30,7 +30,15 @@ from .config import (
     TLS_CERT,
     log,
 )
-from .decisions import CANCELLED, PENDING, Pending, tool_trace, tool_view, wait_decision
+from .decisions import (
+    CANCELLED,
+    PENDING,
+    STOPPED,
+    Pending,
+    tool_trace,
+    tool_view,
+    wait_decision,
+)
 from .diff import edit_diff
 from .engines import (
     DEFAULT_ENGINE,
@@ -82,6 +90,7 @@ class Agent:
         self.closed = False
         self.finishing = False
         self.stopping = False   # se pidió detener la tarea en curso
+        self.approve_task = False   # «aprobar todo en esta tarea»: hasta que termine o se detenga
         self.queue: list[dict[str, Any]] = []   # mensajes enviados mientras trabajaba
         self.tracker: changes.Tracker | None = None   # archivos que cambia la tarea en curso
         self.commands_cache: list[dict[str, str]] | None = None  # comandos «/» de esta conexión
@@ -232,7 +241,8 @@ class Agent:
             "cwd": self.cwd,
             "session": self.session_id,
             "pending": sum(1 for p in PENDING.values() if p.tab == self.id),
-            "pending_refs": [k for k, p in PENDING.items() if p.tab == self.id],   # la interfaz cierra solo las que ya no están
+            "pending_refs": [k for k, p in PENDING.items() if p.tab == self.id],
+            "approve_task": self.approve_task,   # la interfaz cierra solo las que ya no están
             "always": sorted(self.always_allow),
             "mode": self.mode,
             "model": self.model or "default",
@@ -265,6 +275,11 @@ class Agent:
             audit("auto_approved", tool=tool_name, target=tool_trace(tool_name, data), rule=rule_label(rule))
             return Decision(True)
 
+        if self.approve_task:   # elegiste aprobar todo lo que pida esta tarea (las reglas de bloqueo siguen)
+            self.emit("info", text=f"⏩ Aprobado (toda la tarea): {tool_trace(tool_name, data)}")
+            audit("auto_approved", tool=tool_name, target=tool_trace(tool_name, data), rule="toda la tarea")
+            return Decision(True)
+
         pid = secrets.token_hex(6)
         PENDING[pid] = Pending(future=asyncio.get_running_loop().create_future(), kind="perm", tool_name=tool_name,
                                summary=tool_trace(tool_name, data), tab=self.id)
@@ -286,7 +301,7 @@ class Agent:
             extra["suggest"] = suggestion
         self.emit("perm", ref=pid, tool=tool_name, title=title, detail=detail, **extra)
         try:
-            decision = await wait_decision(pid)
+            decision = await wait_decision(pid, lambda: self.stopping)
         except asyncio.TimeoutError:
             self.emit("decided", ref=pid, label="⌛ Sin respuesta: rechazado")
             audit("decision", tool=tool_name, target=tool_trace(tool_name, data), result="⌛ sin respuesta")
@@ -333,7 +348,7 @@ class Agent:
         self.emit("perm", ref=pid, tool="ExitPlanMode", title="📋 Plan propuesto", detail="Revisa el plan de Claude",
                  plan=plan[:20000])
         try:
-            decision = await wait_decision(pid)
+            decision = await wait_decision(pid, lambda: self.stopping)
         except asyncio.TimeoutError:
             self.emit("decided", ref=pid, label="⌛ Sin respuesta: rechazado")
             return Decision(False, "El usuario no respondió a tiempo.")
@@ -366,7 +381,7 @@ class Agent:
                 multi=PENDING[pid].multi,
             )
             try:
-                answer = await wait_decision(pid)
+                answer = await wait_decision(pid, lambda: self.stopping)
             except asyncio.TimeoutError:
                 self.emit("decided", ref=pid, label="⌛ Sin respuesta")
                 return Decision(False, "El usuario no respondió la pregunta a tiempo.")
@@ -392,12 +407,13 @@ class Agent:
 
     async def stop(self) -> None:
         self.stopping = True   # hasta que empiece la próxima tarea
+        self.approve_task = False
         self.clear_queue("⏹️ Quitado: se detuvo la tarea")   # detener = retomar el control
         await self.engine.interrupt()
         for pid, p in list(PENDING.items()):
             if p.tab == self.id and not p.future.done():
                 p.future.set_result(CANCELLED)
-                self.emit("decided", ref=pid, label="⏹️ Cancelado")
+                self.emit("decided", ref=pid, label=STOPPED)
         if self.task and not self.task.done():
             self.task.cancel()
 
@@ -464,6 +480,7 @@ class Agent:
                   **({"files": files_meta(files)} if files else {}), **({"qid": qid} if qid else {}))
         self.finishing = False
         self.stopping = False
+        self.approve_task = False
         # el contenido de los archivos va solo a Claude (no queda en el historial ni en la auditoría)
         self.task = asyncio.create_task(self.run(with_files(prompt, files), images))
 
@@ -529,6 +546,7 @@ class Agent:
                 await self.emit_changes()
                 self.started_at = None
                 self.finishing = True
+                self.approve_task = False   # solo valía para esta tarea
                 emit_status()
                 if self.queue:
                     asyncio.get_running_loop().call_soon(self.next_from_queue)

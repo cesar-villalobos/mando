@@ -1253,7 +1253,7 @@ def test_tarjeta_huerfana_se_cierra(browser, make_server):
     page.evaluate("q=>{q.tab=activeTab;render(q,true)}", q)                 # una tarjeta que el servidor no tiene
     page.wait_for_selector("#d-huerfana .opt")
     page.click("#d-huerfana .opt")                                         # responder: 404 → se cierra
-    page.wait_for_selector("#d-huerfana.closed:has-text('Ya no está disponible')")
+    page.wait_for_selector("#d-huerfana.closed:has-text('Ya no está pendiente: se respondió')")
     assert page.evaluate("openCards.size") == 0
     # y si no se toca, se cierra sola al ver que el servidor no la tiene pendiente
     page.evaluate("q=>{q.tab=activeTab;q.ref='huerfana2';render(q,true);cardSeen['huerfana2']=0;reconcileCards()}", q)
@@ -1376,4 +1376,23 @@ def test_elegir_tema(browser, make_server):
     page.click("[data-cmd=theme]")
     page.click("[data-theme-opt=auto]")
     assert bg() == "rgb(246, 245, 241)" and page.evaluate("localStorage.getItem('cr_theme')") is None
+    ctx.close()
+
+
+def test_aprobar_todo_lo_de_esta_tarea_desde_la_tarjeta(browser, make_server):
+    s = make_server("varios")
+    ctx = new_context(browser, s)
+    page = ctx.new_page()
+    page.on("dialog", lambda d: d.accept())                           # confirma «aprobar todo»
+    page.goto(f"{s.base}/?token={TOKEN}")
+    page.wait_for_selector("#input")
+    page.fill("#input", "revisa todo")
+    page.click("#send")
+    page.wait_for_function("document.querySelectorAll('.card:not(.closed)').length===2", timeout=8000)
+    page.click(".card:not(.closed) >> text=⏩ Aprobar todo lo de esta tarea")
+    page.wait_for_function("document.querySelectorAll('.card.closed').length===2")
+    assert page.locator(".card.closed .result").all_inner_texts() == ["⏩ Aprobado · todo lo de esta tarea"] * 2
+    page.wait_for_selector("#autoBtn:visible")                       # se ve que está aprobando todo
+    page.wait_for_selector("text=Resultados: Allow Allow Allow Allow", timeout=8000)
+    page.wait_for_selector("#autoBtn", state="hidden")                # al terminar la tarea se apaga
     ctx.close()

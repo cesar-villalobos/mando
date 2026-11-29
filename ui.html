@@ -65,6 +65,9 @@
   #cwd{flex:1;min-width:0;font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   #modeBtn{flex:none;font-size:12px;padding:3px 10px;border-radius:999px;border:1px solid var(--line);background:var(--panel);color:var(--text)}
   #modeBtn.acceptEdits{border-color:var(--accent);color:var(--accent)}
+  #autoBtn{margin-left:auto;flex:none;display:flex;flex-direction:column;align-items:flex-end;font-size:12px;line-height:1.25;padding:4px 10px;border-radius:10px;border:1px solid #c27a00;background:none;color:#c27a00;font-weight:600}
+  #autoBtn small{font-weight:400;color:var(--muted)}
+  #autoBtn[hidden]{display:none}
   #modeBtn.plan{border-color:#5b8def;color:#5b8def}
   #modelBtn{flex:none;font-size:12px;padding:3px 10px;border-radius:999px;border:1px solid var(--line);background:var(--panel);color:var(--text);margin-left:6px}
   #modelBtn.custom{border-color:var(--accent);color:var(--accent)}
@@ -408,6 +411,7 @@
     <div id="wkLine"><span id="wkVerb">Pensando…</span><span id="wkMeta"></span></div>
     <div id="wkAct"></div>
   </div>
+  <button id="autoBtn" hidden title="Volver a pedir aprobación en lo que queda de la tarea">⏩ Aprobando todo<small>volver a preguntar</small></button>
 </div>
 <div id="cmdList" role="listbox" aria-label="Comandos de Claude" hidden></div>
 <div id="attachBar" hidden aria-label="Capturas adjuntas"></div>
@@ -478,7 +482,7 @@ async function api(path,body){
     const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-CR':'1'},body:JSON.stringify({...(activeTab?{tab:activeTab}:{}),...(body||{})})});
     if(r.status===401){location.reload();return {}}
     const j=await r.json().catch(()=>({}));
-    if(r.status===404&&path==='/api/decide'&&body?.ref){dropCard(body.ref,'⌛ Ya no está disponible');toast('Esa decisión ya no está pendiente');return j}
+    if(r.status===404&&path==='/api/decide'&&body?.ref){dropCard(body.ref,'⌛ Ya no está pendiente: se respondió en otro dispositivo o la tarea ya terminó');toast('Esa decisión ya no está pendiente');return j}
     if(!r.ok&&j.error)toast(j.error);
     return j;
   }catch(e){toast('Sin conexión con el equipo');return {}}
@@ -534,7 +538,7 @@ function applyTabStatus(){
   if(!tabsInfo.some(t=>t.id===activeTab)){activeTab=tabsInfo[0].id;showTab(activeTab);return}
   tabsInfo.forEach(t=>logFor(t.id));
   const t=tabsInfo.find(x=>x.id===activeTab);
-  Object.assign(status,{busy:t.busy,queued:t.queued||0,cwd:t.cwd,session:t.session,mode:t.mode,model:t.model,pending:t.pending,since:t.since,always:t.always,name:t.name,tab:t.id,engine:t.engine||'claude'});
+  Object.assign(status,{busy:t.busy,queued:t.queued||0,cwd:t.cwd,session:t.session,mode:t.mode,model:t.model,pending:t.pending,approve_task:!!t.approve_task,since:t.since,always:t.always,name:t.name,tab:t.id,engine:t.engine||'claude'});
   const m=logs[activeTab]; if(m&&m.id!=='log'){showTab(activeTab,{scroll:false});return}
   paintTabs();
 }
@@ -766,6 +770,7 @@ function modeDialog(){
 function setStatus(s){
   status={...status,...s};
   applyTabStatus();
+  $('#autoBtn').hidden=!status.approve_task;
   paintMode(); paintUpdate(); paintBudget();
   if(typeof s.now==='number')clockSkew=s.now-Date.now()/1000;
   paintDot(); updateWorking(); syncWakeLock();
@@ -802,7 +807,7 @@ function reconcileCards(){
     // anterior a la tarjeta todavía no la conoce y la cerraría con la decisión aún esperando
     const t=tabsInfo.find(x=>x.id===cardTab[ref]);
     if(!t||!Array.isArray(t.pending_refs)||t.pending_refs.includes(ref))continue;
-    if(statusAt>(cardSeen[ref]||0)&&Date.now()-(cardSeen[ref]||0)>4000)dropCard(ref,'⏹️ Ya no está pendiente');
+    if(statusAt>(cardSeen[ref]||0)&&Date.now()-(cardSeen[ref]||0)>4000)dropCard(ref,'⏹️ Ya no está pendiente: la tarea terminó o se interrumpió');
   }
 }
 function closeCard(ref,label){
@@ -931,6 +936,13 @@ function renderPerm(ev,live){
       const b=document.createElement('button');b.textContent=t;b.className=cl;
       b.onclick=()=>{a.querySelectorAll('button').forEach(x=>x.disabled=true);api('/api/decide',{ref:ev.ref,choice:v}).then(j=>{if(!j.ok)a.querySelectorAll('button').forEach(x=>x.disabled=false)})};
       a.appendChild(b)});
+    // Cuando pide muchas seguidas: aprobar esta, las pendientes y lo que pida hasta que termine la tarea
+    const all=document.createElement('button');all.className='link';all.textContent='⏩ Aprobar todo lo de esta tarea';
+    all.onclick=()=>{
+      if(!confirm('Se aprueba esta acción, las que estén pendientes en la pestaña y todo lo que pida hasta que termine esta tarea. Las reglas de bloqueo se siguen aplicando, y puedes volver a preguntar cuando quieras. ¿Continuar?'))return;
+      a.querySelectorAll('button').forEach(x=>x.disabled=true);
+      api('/api/decide',{ref:ev.ref,choice:'t'}).then(j=>{if(!j.ok)a.querySelectorAll('button').forEach(x=>x.disabled=false)})};
+    a.appendChild(all);
     if(ev.suggest){const r=document.createElement('button');r.className='link';r.textContent='⚖️ Crear regla para casos así';
       r.onclick=()=>rulesDialog(ev.suggest);a.appendChild(r)}
     a.appendChild(commentToggle(a,'💬 Rechazar con comentario',{
@@ -1598,6 +1610,7 @@ window.addEventListener('pageshow',e=>{if(e.persisted)resync()});
 $('#dot').onclick=()=>toast($('#dot').title);
 $('#modeBtn').onclick=modeDialog;   // en el celular no hay tooltips
 $('#modelBtn').onclick=modelDialog;
+$('#autoBtn').onclick=async e=>{e.stopPropagation();const j=await api('/api/cmd',{cmd:'approve_task_off'});if(j.status)setStatus(j.status)};
 showAlertBar(); setupSW();
 lastSeen=Date.now();
 startSSE();

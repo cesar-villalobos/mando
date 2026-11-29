@@ -150,9 +150,22 @@ async def api_decide(body: dict[str, Any]) -> tuple[int, dict]:
         if p.tool_name == "ExitPlanMode":
             labels = {"y": "✅ Plan aprobado", "e": "✅ Plan aprobado · aceptar ediciones", "n": "❌ Plan rechazado"}
         else:
-            labels = {"y": "✅ Aprobado", "n": "❌ Rechazado", "a": "♾️ Aprobado siempre"}
+            labels = {"y": "✅ Aprobado", "n": "❌ Rechazado", "a": "♾️ Aprobado siempre",
+                      "t": "⏩ Aprobado · todo lo de esta tarea"}
         if choice not in labels:
             return 400, {"error": "Opción inválida"}
+        if choice == "t":
+            # Aprueba esta y lo que quede pendiente de la pestaña, y lo que pida hasta que termine la tarea
+            agent = AGENTS.get(p.tab) if p.tab else None
+            if agent is None:
+                return 404, {"error": "Esa sesión ya no existe"}
+            agent.approve_task = True
+            audit("approve_task", tab=agent.name)
+            for other, q in list(PENDING.items()):
+                if q.tab == p.tab and q.kind == "perm" and q.tool_name != "ExitPlanMode" and not q.future.done():
+                    resolve(other, {"choice": "y", "comment": ""}, labels["t"])
+            emit_status()
+            return 200, {"ok": True}
         comment, err = clean_text(body.get("comment"))
         if err:
             return 400, {"error": err}
@@ -182,6 +195,12 @@ async def api_cmd(body: dict[str, Any]) -> tuple[int, dict]:
     agent = AGENTS.get(body.get("tab"))   # sin «tab»: la primera sesión
     if agent is None:
         return 404, {"error": "Esa sesión ya no existe"}
+    if cmd == "approve_task_off":   # volver a preguntar en lo que queda de la tarea
+        agent.approve_task = False
+        audit("approve_task_off", tab=agent.name)
+        agent.emit("info", text="🛂 Se vuelve a pedir aprobación en esta tarea.")
+        emit_status()
+        return 200, {"ok": True, "status": global_status()}
     if cmd == "stop":
         audit("stop", tab=agent.name)
         await agent.stop()
