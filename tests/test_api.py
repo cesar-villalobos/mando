@@ -94,7 +94,7 @@ def test_detener_cancela_decisiones_pendientes(srv):
     srv.wait_for(lambda e: e["type"] == "perm")
     assert srv.api("/api/cmd", {"cmd": "stop"})[0] == 200
     ev, _ = srv.wait_for(lambda e: e["type"] == "decided")
-    assert ev["label"] == "⏹️ Cancelado"
+    assert ev["label"] == "⏹️ Cancelada: detuviste la tarea"
     srv.wait_for(lambda e: e["type"] == "status" and e["busy"] is False)
     assert srv.api("/api/send", {"text": "de nuevo"})[0] == 200  # vuelve a aceptar tareas
 

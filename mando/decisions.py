@@ -58,15 +58,24 @@ def tool_trace(tool_name: str, data: dict[str, Any]) -> str:
     return f"{tool_name} {str(target).replace(chr(10), ' ')[:140]}".strip()
 
 
-async def wait_decision(pid: str) -> Any:
+WITHDRAWN = "↩️ Claude retiró esta solicitud: la tarea se interrumpió o siguió por otro camino (por ejemplo, falló otra acción que corría en paralelo)"
+STOPPED = "⏹️ Cancelada: detuviste la tarea"
+
+
+async def wait_decision(pid: str, stopping: Any = None) -> Any:
+    """Espera la respuesta. `stopping()` dice si el usuario pidió detener (para explicar el cierre)."""
     try:
         return await asyncio.wait_for(PENDING[pid].future, timeout=DECISION_TIMEOUT)
     except asyncio.CancelledError:
-        # La tarea se interrumpió con la tarjeta abierta (p. ej. una pregunta que llegó justo al
-        # detener): se cierra en todos los dispositivos para que no quede esperando para siempre
+        # La tarea se interrumpió con la tarjeta abierta: se cierra en todos los dispositivos, con el
+        # motivo, para que no quede esperando para siempre ni parezca que desapareció sin razón
         p = PENDING.get(pid)
         if p is not None and (not p.future.done() or p.future.cancelled()):   # no se alcanzó a responder
-            HUB.emit("decided", ref=pid, label="⏹️ Cancelado", **({"tab": p.tab} if p.tab else {}))
+            by_user = bool(stopping and stopping())
+            HUB.emit("decided", ref=pid, label=STOPPED if by_user else WITHDRAWN,
+                     **({"tab": p.tab} if p.tab else {}))
+            audit("decision", tool=p.tool_name or "pregunta", target=p.summary,
+                  result="cancelada al detener" if by_user else "retirada por el agente")
         raise
     finally:
         if PENDING.pop(pid, None) is not None:
