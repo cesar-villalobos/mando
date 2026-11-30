@@ -78,6 +78,29 @@ class Engine:
 
     models: list[str] = ["default"]   # modelos que se pueden elegir por pestaña
 
+    @classmethod
+    def model_list(cls) -> list[str]:
+        """Modelos para elegir ahora (un motor puede descubrirlos al conectarse)."""
+        return list(cls.models)
+
+    @classmethod
+    def model_labels(cls) -> dict[str, str]:
+        """Nombre para mostrar de los modelos que el motor conoce (los demás usan el genérico)."""
+        return {}
+
+    @classmethod
+    def model_ok(cls, model: str) -> bool:
+        """Se acepta ese modelo para una pestaña (al elegirlo o al restaurarla)."""
+        return model in cls.model_list()
+
+    async def refresh_models(self) -> list[str]:
+        """Vuelve a consultar los modelos al agente, si sabe hacerlo."""
+        return self.model_list()
+
+    async def sessions(self) -> list[dict[str, Any]]:
+        """Conversaciones anteriores de la carpeta, para «Retomar»: [{id, title, mtime}]."""
+        return []
+
     def __init__(self, host: Host) -> None:
         self.host = host
 

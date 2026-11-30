@@ -71,10 +71,13 @@ Claude Code sigue necesitando acceso a internet para hablar con la API de Claude
   - «Predeterminado» es el que tengas configurado en Claude Code.
   - La lista se define con `CLAUDE_MODELS`. Con un gateway, pon los nombres exactos que acepte, por ejemplo `default,claude-sonnet-5,claude-opus-5`.
 - **Tema** (☰ → 🌓 Tema): automático (según el sistema), claro u oscuro. Se guarda en cada dispositivo.
+- **Diff a pantalla completa:** el botón ⤢ de cada diff lo abre en grande, completo, con tamaño de letra ajustable y la opción de ajustar las líneas largas.
+- **Sin conexión con el PC:** si se corta por más de unos segundos, una barra lo avisa con el tiempo que lleva y un botón para reintentar; al volver muestra «Conectado de nuevo».
 - **Aprobar todo lo de una tarea:** cuando Claude pide muchas aprobaciones seguidas, «⏩ Aprobar todo lo de esta tarea» en la tarjeta aprueba esa, las pendientes de la pestaña y lo que pida hasta que termine la tarea. Las reglas de bloqueo se siguen aplicando, queda en la auditoría, y abajo se ve «⏩ Aprobando todo» para volver a preguntar.
 - **Tarjetas que se cierran solas:** dicen por qué (detuviste la tarea, Claude retiró la solicitud porque la tarea siguió por otro camino, o ya se respondió en otro dispositivo).
 - **Costo y uso** (☰ → 💲 Uso): totales de hoy, 7 y 30 días, un gráfico por día y el desglose por pestaña y por modelo. Cada tarea muestra al terminar su costo y sus tokens.
   - Se guarda en `~/.mando-usage.jsonl`, solo legible por tu usuario y **sin el texto de las tareas**.
+  - La barra de la pestaña muestra lo gastado en la conversación abierta (💲, o tokens con Codex); al tocarlo se abre el uso. Ahí también puedes pedir un aviso cuando una sola tarea cueste más de un monto.
   - El costo es la estimación de Claude Code según los precios públicos. Con un gateway corporativo el cobro real puede ser distinto, por eso también se muestran los tokens.
   - Si tu empresa tiene precios contratados distintos, Claude Code los aplica a sus estimaciones con el ajuste `modelPricing` de su configuración (por ejemplo `"modelPricing": {"multiplier": 0.6}` en `~/.claude/settings.json`), y Mando muestra la cifra ajustada.
 - **Aviso de versión nueva:** al arrancar y una vez al día, el servidor consulta la última versión publicada en GitHub. Si hay una más nueva, la página muestra una barra con «Ver novedades», que se puede descartar.
@@ -229,8 +232,10 @@ Además de Claude Code, una pestaña puede usar **Codex**, el agente de programa
 **Diferencias con Claude Code:**
 - Lo que Codex ejecuta sin pedir aprobación, según su política, no pasa por las reglas de Mando. Por eso el modo «Preguntar» usa la política más estricta.
 - No muestra el costo en US$: registra los tokens, y el límite de gasto no los cuenta.
-- Sin capturas (sí archivos de texto), sin comandos «/», sin tarjeta de plan y sin «Retomar conversación». Cada pestaña sí retoma su propia conversación con Codex al reiniciar.
-- Los modelos se configuran con `CODEX_MODELS`, por ejemplo `default,gpt-5-codex`.
+- Sin comandos «/» ni tarjeta de plan. Capturas y archivos de texto sí: las capturas se le pasan como archivos temporales privados que se borran al terminar la tarea.
+- **Retomar conversación** (☰) lista las conversaciones de Codex de la carpeta de la pestaña. Cada pestaña también retoma la suya al reiniciar.
+- **Modelos:** al abrir 🧠 Modelo, Mando le pregunta a Codex cuáles tiene disponibles. Para fijar la lista a mano, usa `CODEX_MODELS`, por ejemplo `default,gpt-5-codex`.
+- Muestra los tokens de cada tarea, pero no el costo: Codex no lo informa.
 
 Es experimental: las pruebas usan un Codex simulado que habla el mismo protocolo. Si algo no funciona con tu versión de Codex, el registro del servidor muestra el detalle.
 

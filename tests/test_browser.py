@@ -1308,6 +1308,11 @@ def test_pestana_con_codex(browser, make_server, tmp_path):
     page.wait_for_selector(".msg:not(.user):has-text('comando=accept archivos=accept')")
     page.wait_for_selector(".done:has-text('tokens')")
     assert (tmp_path / "app.py").read_text().endswith("return 2\n")
+    # los modelos los informa Codex al abrir el selector
+    page.click("#modelBtn")
+    page.wait_for_selector("#dlgBody .mode-opt:has-text('GPT-5 mini')")
+    page.click("#dlgBody .mode-opt:has-text('GPT-5 mini')")
+    page.wait_for_selector("#modelBtn:has-text('GPT-5 mini')")
     ctx.close()
 
 
@@ -1395,4 +1400,70 @@ def test_aprobar_todo_lo_de_esta_tarea_desde_la_tarjeta(browser, make_server):
     page.wait_for_selector("#autoBtn:visible")                       # se ve que está aprobando todo
     page.wait_for_selector("text=Resultados: Allow Allow Allow Allow", timeout=8000)
     page.wait_for_selector("#autoBtn", state="hidden")                # al terminar la tarea se apaga
+    ctx.close()
+
+
+def test_diff_a_pantalla_completa(browser, make_server):
+    s = make_server("edit")
+    ctx = new_context(browser, s)
+    pg = ctx.new_page()
+    pg.goto(f"{s.base}/?token={TOKEN}")
+    pg.wait_for_selector("#input")
+    pg.fill("#input", "corrige total()")
+    pg.click("#send")
+    pg.wait_for_selector(".card .diff", timeout=8000)
+    pg.click(".card .yes")
+    pg.wait_for_selector(".card:not(.closed) .diff-more", timeout=8000)       # archivo nuevo de 80 líneas, plegado
+    pg.click(".card:not(.closed) .diff-full")
+    pg.wait_for_selector("#diffFull[open]")
+    assert "Crear archivo" in pg.inner_text("#diffFull .df-title")
+    assert pg.locator("#diffFull .dl.add").count() == 80                   # completo, sin plegar
+    assert "folded" not in pg.get_attribute("#diffFull .diff-body", "class")
+    size = pg.evaluate("parseFloat(getComputedStyle(document.querySelector('#diffFull .diff-body')).fontSize)")
+    pg.click("#diffFull [data-df=bigger]")
+    assert pg.evaluate("parseFloat(getComputedStyle(document.querySelector('#diffFull .diff-body')).fontSize)") == size + 1
+    pg.click("#diffFull [data-df=wrap]")
+    assert pg.get_attribute("#diffFull [data-df=wrap]", "aria-pressed") == "true"
+    pg.keyboard.press("Escape")
+    assert pg.locator("#diffFull[open]").count() == 0
+    assert pg.locator(".card:not(.closed) .yes").count() == 1             # la tarjeta sigue esperando
+    ctx.close()
+
+
+def test_barra_de_reconexion(browser, make_server):
+    s = make_server("basic")
+    ctx = new_context(browser, s)
+    pg = ctx.new_page()
+    pg.goto(f"{s.base}/?token={TOKEN}")
+    pg.wait_for_selector("#input")
+    pg.wait_for_function("connOk")
+    pg.evaluate("down()")                                                   # un corte de un instante: sin barra
+    assert pg.is_hidden("#connBar")
+    pg.evaluate("downSince=Date.now()-25000;paintConn()")                  # 25 s sin conexión
+    pg.wait_for_selector("#connBar.down:visible")
+    assert "Sin conexión con el PC" in pg.inner_text("#connText") and "25 s" in pg.inner_text("#connText")
+    assert "VPN" in pg.inner_text("#connHint")
+    pg.click("#connRetry")                                                  # reconecta de verdad
+    pg.wait_for_selector("#connBar.up:has-text('Conectado de nuevo')", timeout=10000)
+    pg.wait_for_selector("#connBar", state="hidden", timeout=5000)
+    ctx.close()
+
+
+def test_costo_de_la_conversacion_en_la_barra(browser, make_server):
+    s = make_server("basic")
+    ctx = new_context(browser, s)
+    pg = ctx.new_page()
+    pg.goto(f"{s.base}/?token={TOKEN}")
+    pg.wait_for_selector("#input")
+    assert pg.is_hidden("#convBtn")                                         # sin tareas, no se muestra
+    pg.fill("#input", "corre las pruebas")
+    pg.click("#send")
+    pg.wait_for_selector(".card .yes", timeout=8000)
+    pg.click(".card .yes")
+    pg.wait_for_selector(".card:not(.closed) .opt", timeout=8000)
+    pg.click(".card:not(.closed) .opt")
+    pg.wait_for_selector("#convBtn:visible", timeout=8000)
+    assert pg.inner_text("#convBtn") == "💲 US$0.0012"
+    pg.click("#convBtn")
+    pg.wait_for_selector("#bgTask")                                          # abre el uso, con el aviso por tarea
     ctx.close()

@@ -14,10 +14,14 @@ reglas de Mando; por eso el modo «Preguntar» usa la política más estricta (�
 from __future__ import annotations
 
 import asyncio
+import base64
 import contextlib
 import json
 import os
+import re
 import shlex
+import shutil
+import tempfile
 from typing import Any
 
 from .. import __version__
@@ -25,7 +29,10 @@ from ..config import log
 from .base import Decision, Engine, Host, TurnResult
 
 CODEX_CMD = os.getenv("CODEX_CMD", "codex app-server")
-CODEX_MODELS = [m.strip() for m in os.getenv("CODEX_MODELS", "default").split(",") if m.strip()] or ["default"]
+# Modelos: los de CODEX_MODELS si está definido; si no, los que informa Codex (model/list) al conectarse
+CODEX_MODELS = [m.strip() for m in os.getenv("CODEX_MODELS", "").split(",") if m.strip()]
+DISCOVERED: dict[str, Any] = {"models": None, "labels": {}}
+MODEL_RE = re.compile(r"[A-Za-z0-9._:/-]{1,80}")
 # Modo de Mando → (approvalPolicy, sandbox) de Codex. Se pueden forzar con CODEX_APPROVAL_POLICY / CODEX_SANDBOX.
 MODES = {
     "default": ("untrusted", "workspace-write"),       # 🛡️ Preguntar: pide aprobación para casi todo
@@ -90,6 +97,37 @@ def normalize_changes(changes: Any) -> list[dict[str, Any]]:
     return [c for c in out if c["path"]]
 
 
+def _epoch(v: Any) -> float:
+    """updatedAt de Codex (segundos, milisegundos o ISO 8601) → segundos epoch."""
+    if isinstance(v, (int, float)):
+        return float(v) / 1000 if v > 1e12 else float(v)
+    if isinstance(v, str) and v:
+        from datetime import datetime
+        try:
+            return datetime.fromisoformat(v.replace("Z", "+00:00")).timestamp()
+        except ValueError:
+            return 0.0
+    return 0.0
+
+
+IMAGE_EXT = {"image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp"}
+
+
+def write_images(images: list[dict[str, Any]]) -> tuple[str | None, list[dict[str, str]]]:
+    """Las capturas van a Codex como archivos locales en una carpeta temporal privada (se borra al terminar)."""
+    if not images:
+        return None, []
+    folder = tempfile.mkdtemp(prefix="mando-img-")   # 0700
+    items = []
+    for i, img in enumerate(images, 1):
+        path = os.path.join(folder, f"captura-{i}.{IMAGE_EXT.get(img.get('media_type'), 'png')}")
+        with open(path, "wb") as f:
+            f.write(base64.b64decode(img["data"]))
+        os.chmod(path, 0o600)
+        items.append({"type": "localImage", "path": path})
+    return folder, items
+
+
 class CodexEngine(Engine):
     name = "codex"
     label = "Codex"
@@ -97,11 +135,28 @@ class CodexEngine(Engine):
         "modes": list(MODES),
         "plan": False,       # no hay tarjeta de plan: «Solo planificar» = sin permiso de escritura
         "commands": False,
-        "images": False,
+        "images": True,      # se le pasan como archivos locales (localImage)
         "cost": False,       # solo tokens
-        "resume": False,     # «Retomar conversación» lista sesiones de Claude Code
+        "resume": True,      # «Retomar conversación» lista los threads de Codex de la carpeta
+        "discover_models": not CODEX_MODELS,   # sin CODEX_MODELS, la lista se pide a Codex
     }
-    models = CODEX_MODELS
+
+    @classmethod
+    def model_list(cls) -> list[str]:
+        if CODEX_MODELS:
+            return ["default", *[m for m in CODEX_MODELS if m != "default"]]
+        return ["default", *(DISCOVERED["models"] or [])]
+
+    @classmethod
+    def model_labels(cls) -> dict[str, str]:
+        return dict(DISCOVERED["labels"])
+
+    @classmethod
+    def model_ok(cls, model: str) -> bool:
+        if model in cls.model_list():
+            return True
+        # aún no se consultó a Codex: se acepta un nombre razonable (p. ej. el guardado en la pestaña)
+        return not CODEX_MODELS and DISCOVERED["models"] is None and bool(MODEL_RE.fullmatch(model or ""))
 
     @classmethod
     def available(cls) -> bool:
@@ -138,6 +193,51 @@ class CodexEngine(Engine):
         asyncio.create_task(self._drain_stderr(self.proc))
         await self._call("initialize", {"clientInfo": {"name": "mando", "title": "Mando", "version": __version__}})
         await self._send({"method": "initialized", "params": {}})
+        if not CODEX_MODELS and DISCOVERED["models"] is None:
+            await self._discover_models()
+
+    async def _discover_models(self) -> None:
+        """Modelos disponibles según Codex (model/list). Si falla, se sigue con «Predeterminado»."""
+        try:
+            res = await self._call("model/list", {"limit": 50, "includeHidden": False}, timeout=15)
+        except Exception as e:  # noqa: BLE001 — versiones sin model/list, o sin conexión
+            log.info("Codex no informó sus modelos (%s)", e)
+            DISCOVERED["models"] = DISCOVERED["models"] or []
+            return
+        models, labels = [], {}
+        for m in (res or {}).get("data") or []:
+            if not isinstance(m, dict) or m.get("hidden"):
+                continue
+            name = str(m.get("model") or m.get("id") or "")
+            if MODEL_RE.fullmatch(name) and name not in models and name != "default":
+                models.append(name)
+                if m.get("displayName"):
+                    labels[name] = str(m["displayName"])[:60]
+        DISCOVERED.update(models=models, labels=labels)
+
+    async def refresh_models(self) -> list[str]:
+        if not CODEX_MODELS:
+            if self.connected:
+                await self._discover_models()
+            else:
+                await self._start()   # al conectarse consulta los modelos
+                if DISCOVERED["models"] is None:
+                    await self._discover_models()
+        return self.model_list()
+
+    async def sessions(self) -> list[dict[str, Any]]:
+        """Threads de Codex de esta carpeta, del más reciente al más antiguo."""
+        await self._start()
+        res = await self._call("thread/list", {"cwd": self.host.cwd, "limit": 12, "sortKey": "updated_at",
+                                               "archived": False}, timeout=15)
+        out = []
+        for t in (res or {}).get("data") or []:
+            if not isinstance(t, dict) or not t.get("id"):
+                continue
+            title = str(t.get("name") or t.get("preview") or "").strip().replace("\n", " ")[:120]
+            out.append({"id": str(t["id"]), "title": title or "(sin título)",
+                        "mtime": _epoch(t.get("updatedAt") or t.get("createdAt"))})
+        return out
 
     async def _drain_stderr(self, proc: asyncio.subprocess.Process) -> None:
         with contextlib.suppress(Exception):
@@ -253,15 +353,21 @@ class CodexEngine(Engine):
         await self._open_thread()
         self.usage, self.last_error, self.stream_item = {}, "", None
         self.turn_done = asyncio.get_running_loop().create_future()
-        params: dict[str, Any] = {"threadId": self.thread_id, "input": [{"type": "text", "text": prompt}]}
+        folder, image_items = write_images(images or [])
+        params: dict[str, Any] = {"threadId": self.thread_id,
+                                  "input": [*image_items, {"type": "text", "text": prompt}]}
         if self.host.model and self.host.model != "default":
             params["model"] = self.host.model
-        res = await self._call("turn/start", params)
-        self.turn_id = ((res or {}).get("turn") or {}).get("id") or self.turn_id
         try:
-            turn = await self.turn_done
+            res = await self._call("turn/start", params)
+            self.turn_id = ((res or {}).get("turn") or {}).get("id") or self.turn_id
+            try:
+                turn = await self.turn_done
+            finally:
+                self.turn_id = None
         finally:
-            self.turn_id = None
+            if folder:
+                shutil.rmtree(folder, ignore_errors=True)
         if self.stream_item:
             self.host.stream_stop()
             self.stream_item = None

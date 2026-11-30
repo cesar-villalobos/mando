@@ -17,7 +17,8 @@ def engine_class(name: str | None) -> type[Engine]:
 
 def available_engines() -> list[dict]:
     """Motores que se pueden usar en este equipo, para la interfaz."""
-    return [{"name": c.name, "label": c.label, "capabilities": c.capabilities, "models": c.models}
+    return [{"name": c.name, "label": c.label, "capabilities": c.capabilities, "models": c.model_list(),
+             "labels": c.model_labels()}
             for c in ENGINES.values() if c.available()]
 
 
