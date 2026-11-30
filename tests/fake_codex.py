@@ -114,12 +114,32 @@ def main():
                 send({"id": rid, "result": {"thread": {"id": tid}}})
             else:
                 send({"id": rid, "error": {"code": -32600, "message": "thread not found"}})
+        elif method == "model/list":
+            if SCENARIO == "sin_modelos":
+                send({"id": rid, "error": {"code": -32601, "message": "no implementado: model/list"}})
+                continue
+            send({"id": rid, "result": {"data": [
+                {"id": "gpt-5-codex", "model": "gpt-5-codex", "displayName": "GPT-5 Codex", "hidden": False, "isDefault": True},
+                {"id": "gpt-5-mini", "model": "gpt-5-mini", "displayName": "GPT-5 mini", "hidden": False, "isDefault": False},
+                {"id": "interno", "model": "interno", "displayName": "Oculto", "hidden": True, "isDefault": False}],
+                "nextCursor": None}})
+        elif method == "thread/list":
+            send({"id": rid, "result": {"data": [
+                {"id": "th-guardado", "preview": "Arregla el login\ny las pruebas", "createdAt": 1764000000,
+                 "updatedAt": 1764100000, "status": {"type": "notLoaded"}},
+                {"id": "th-otro", "name": "Migración", "preview": "x", "createdAt": "2026-11-20T10:00:00Z",
+                 "updatedAt": "2026-11-21T10:00:00Z"}], "nextCursor": None}})
         elif method == "turn/start":
             n_turn += 1
             tid, turn_id = p["threadId"], f"tu-{n_turn}"
             interrupted.clear()
             send({"id": rid, "result": {"turn": {"id": turn_id, "status": "inProgress", "items": []}}})
             text = " ".join(i.get("text", "") for i in p.get("input") or [])
+            for i in p.get("input") or []:   # capturas: se anota que el archivo existía al iniciar el turno
+                if i.get("type") == "localImage":
+                    path = Path(i["path"])
+                    note("image", {"path": str(path), "exists": path.exists(), "bytes": path.stat().st_size if path.exists() else 0,
+                                   "mode": oct(path.stat().st_mode)[-3:] if path.exists() else ""})
             cwd = (threads.get(tid) or {}).get("cwd") or os.getcwd()
             threading.Thread(target=run_turn, args=(tid, turn_id, text, cwd), daemon=True).start()
         elif method == "turn/interrupt":

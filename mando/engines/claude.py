@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 from typing import Any
 from urllib.parse import urlparse
@@ -94,6 +95,10 @@ class ClaudeEngine(Engine):
         "resume": True,
     }
     models = MODELS
+
+    async def sessions(self) -> list[dict[str, Any]]:
+        from ..claude_sessions import list_sessions
+        return await asyncio.to_thread(list_sessions, self.host.cwd)
 
     def __init__(self, host: Host) -> None:
         super().__init__(host)

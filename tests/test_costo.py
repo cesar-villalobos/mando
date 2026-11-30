@@ -99,3 +99,21 @@ print(json.dumps([usage.fix_cumulative(), usage.fix_cumulative()]))
     assert [r["cost"] for r in recs] == [1.0, 0.5, 0.5, 2.5, 0.2, 0.25] and all(r["v"] == 2 for r in recs)
     assert "basura" in lines                                                  # no pierde líneas
     assert (tmp_path / ".mando-usage.jsonl.bak").read_text().count("\n") == 7  # copia del original
+
+
+def test_costo_de_la_conversacion_y_aviso_por_tarea(srv):
+    finish_task(srv)
+    st = srv.api("/api/cmd", {"cmd": "status"})[1]["status"]
+    assert st["conv"] == {"cost": 0.0012, "tokens": 1500, "tasks": 1}
+    # aviso si una tarea cuesta más de lo elegido
+    st_, j = srv.api("/api/cmd", {"cmd": "budget_set", "limit": 0, "warn": 80, "task_warn": 0.001})
+    assert st_ == 200 and j["budget"]["task_warn"] == 0.001
+    finish_task(srv)
+    ev, _ = srv.wait_for(lambda e: e["type"] == "info" and "Esta tarea costó" in e["text"])
+    assert "US$0.00" in ev["text"] and "aviso de US$0.00" in ev["text"]
+    st = srv.api("/api/cmd", {"cmd": "status"})[1]["status"]
+    assert st["conv"]["tasks"] == 2 and st["conv"]["cost"] == 0.0024 and st["conv"]["tokens"] == 3000
+    # otra conversación: parte de cero
+    srv.api("/api/cmd", {"cmd": "new"})
+    assert srv.api("/api/cmd", {"cmd": "status"})[1]["status"]["conv"] == {"cost": 0.0, "tokens": 0, "tasks": 0}
+    assert srv.api("/api/cmd", {"cmd": "budget_set", "limit": 0, "warn": 80, "task_warn": -1})[0] == 400

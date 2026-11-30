@@ -91,21 +91,74 @@ def test_falla_de_codex_se_informa(make_server, tmp_path):
     assert "Not logged in" in ev["text"]
 
 
-def test_modo_modelo_y_capturas(make_server, tmp_path):
+def test_modo_y_modelo_de_codex_models(make_server, tmp_path):
     s = codex_server(make_server, tmp_path, CODEX_MODELS="default,gpt-5-codex")
     assert s.api("/api/cmd", {"cmd": "model", "arg": "opus", "tab": s.tab})[0] == 400          # modelo de Claude: no
     assert s.api("/api/cmd", {"cmd": "model", "arg": "gpt-5-codex", "tab": s.tab})[0] == 200
     assert s.api("/api/cmd", {"cmd": "mode", "arg": "acceptEdits", "tab": s.tab})[0] == 200
-    assert s.api("/api/cmd", {"cmd": "sessions", "tab": s.tab})[0] == 400                       # retomar: solo Claude
-    png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
-    st, r = s.api("/api/send", {"text": "mira", "tab": s.tab, "images": [{"media_type": "image/png", "data": png}]})
-    assert st == 400 and "capturas" in r["error"]
     s.api("/api/send", {"text": "hola", "tab": s.tab})
     approve_all(s)
     start = next(c for c in s.calls() if c["method"] == "thread/start")["params"]
     assert start["approvalPolicy"] == "on-request" and start["model"] == "gpt-5-codex"
     turn = next(c for c in s.calls() if c["method"] == "turn/start")["params"]
     assert turn["model"] == "gpt-5-codex" and turn["input"] == [{"type": "text", "text": "hola"}]
+    assert "model/list" not in [c["method"] for c in s.calls()]                # con CODEX_MODELS no se consulta
+
+
+def test_modelos_informados_por_codex(make_server, tmp_path):
+    s = codex_server(make_server, tmp_path)
+    st = s.api("/api/cmd", {"cmd": "status", "tab": s.tab})[1]["status"]
+    assert [m["value"] for m in st["models"]] == ["default"]                     # todavía no se consultó
+    codex = next(e for e in st["engines"] if e["name"] == "codex")
+    assert codex["capabilities"]["discover_models"] is True
+    j = s.api("/api/cmd", {"cmd": "models", "tab": s.tab})[1]
+    assert j["ok"]
+    assert j["status"]["models"] == [{"value": "default", "label": "Predeterminado"},
+                                     {"value": "gpt-5-codex", "label": "GPT-5 Codex"},
+                                     {"value": "gpt-5-mini", "label": "GPT-5 mini"}]   # sin los ocultos
+    assert s.api("/api/cmd", {"cmd": "model", "arg": "interno", "tab": s.tab})[0] == 400
+    assert s.api("/api/cmd", {"cmd": "model", "arg": "gpt-5-mini", "tab": s.tab})[0] == 200
+    s.api("/api/send", {"text": "hola", "tab": s.tab})
+    approve_all(s)
+    assert next(c for c in s.calls() if c["method"] == "turn/start")["params"]["model"] == "gpt-5-mini"
+
+
+def test_codex_sin_model_list_sigue_con_predeterminado(make_server, tmp_path):
+    s = codex_server(make_server, tmp_path, scenario="sin_modelos")
+    j = s.api("/api/cmd", {"cmd": "models", "tab": s.tab})[1]
+    assert j["ok"] and [m["value"] for m in j["status"]["models"]] == ["default"]
+
+
+def test_capturas_a_codex(make_server, tmp_path):
+    s = codex_server(make_server, tmp_path)
+    png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+    st, r = s.api("/api/send", {"text": "mira", "tab": s.tab, "images": [{"media_type": "image/png", "data": png}]})
+    assert st == 200, r
+    approve_all(s)
+    turn = next(c for c in s.calls() if c["method"] == "turn/start")["params"]
+    kinds = [i["type"] for i in turn["input"]]
+    assert kinds == ["localImage", "text"]
+    img = next(c for c in s.calls() if c["kind"] == "image")
+    assert img["exists"] and img["bytes"] == 70 and img["mode"] == "600"     # archivo privado mientras dura el turno
+    from pathlib import Path
+    assert not Path(img["path"]).exists() and not Path(img["path"]).parent.exists()   # se borra al terminar
+
+
+def test_retomar_conversacion_de_codex(make_server, tmp_path):
+    s = codex_server(make_server, tmp_path)
+    st, j = s.api("/api/cmd", {"cmd": "sessions", "tab": s.tab})
+    assert st == 200
+    assert [x["id"] for x in j["sessions"]] == ["th-guardado", "th-otro"]
+    assert j["sessions"][0]["title"] == "Arregla el login y las pruebas" and j["sessions"][0]["mtime"] == 1764100000
+    assert j["sessions"][1]["title"] == "Migración" and j["sessions"][1]["mtime"] > 1.7e9   # fecha ISO
+    lst = next(c for c in s.calls() if c["method"] == "thread/list")["params"]
+    assert lst["cwd"] == str(tmp_path)                                            # solo los de esta carpeta
+    assert s.api("/api/cmd", {"cmd": "resume", "arg": "th-guardado", "tab": s.tab})[0] == 200
+    s.api("/api/send", {"text": "sigue", "tab": s.tab})
+    approve_all(s)
+    resume = [c for c in s.calls() if c["method"] == "thread/resume"]
+    assert resume and resume[-1]["params"]["threadId"] == "th-guardado"
+    assert s.api("/api/cmd", {"cmd": "resume", "arg": "x y", "tab": s.tab})[0] == 400
 
 
 def test_sin_codex_instalado_no_se_ofrece(srv):

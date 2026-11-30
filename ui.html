@@ -65,6 +65,8 @@
   #cwd{flex:1;min-width:0;font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   #modeBtn{flex:none;font-size:12px;padding:3px 10px;border-radius:999px;border:1px solid var(--line);background:var(--panel);color:var(--text)}
   #modeBtn.acceptEdits{border-color:var(--accent);color:var(--accent)}
+  #convBtn{flex:none;font-size:12px;padding:3px 10px;border-radius:999px;border:1px solid var(--line);background:var(--panel);color:var(--muted);margin-left:6px;font-variant-numeric:tabular-nums}
+  #convBtn[hidden]{display:none}
   #autoBtn{margin-left:auto;flex:none;display:flex;flex-direction:column;align-items:flex-end;font-size:12px;line-height:1.25;padding:4px 10px;border-radius:10px;border:1px solid #c27a00;background:none;color:#c27a00;font-weight:600}
   #autoBtn small{font-weight:400;color:var(--muted)}
   #autoBtn[hidden]{display:none}
@@ -347,6 +349,30 @@
   .mode-opt:hover,dialog .row.theme-opt:hover{border-color:color-mix(in srgb,var(--text) 25%,var(--line))}
   .mode-opt.on,dialog .row.theme-opt.on{outline:none;border-color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,var(--bg))}
   .mode-opt.on::after{content:'✓';position:absolute;right:16px;top:50%;transform:translateY(-50%);color:var(--accent);font-weight:700;font-size:17px}
+  /* diff a pantalla completa */
+  .diff-head{display:flex;align-items:center;gap:6px} .diff-head .dh-sum{flex:1;min-width:0}
+  .diff-full,.card .diff-full{flex:none;width:auto;min-width:32px;min-height:28px;padding:0 8px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--text);font-size:15px;line-height:1}
+  #diffFull{width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;margin:0;padding:0;border:0;background:var(--bg);color:var(--text);display:none;flex-direction:column}
+  #diffFull[open]{display:flex}
+  #diffFull::backdrop{background:rgba(0,0,0,.6)}
+  #diffFull .df-bar{display:flex;align-items:center;gap:6px;padding:8px 10px;padding-top:max(8px,env(safe-area-inset-top));border-bottom:1px solid var(--line);background:var(--panel)}
+  #diffFull .df-title{flex:1;min-width:0;font-weight:600;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #diffFull .df-count{flex:none;font-size:13px}
+  #diffFull .df-bar button{flex:none;min-width:36px;min-height:34px;padding:0 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--text);font-size:13px}
+  #diffFull .df-bar button[aria-pressed=true]{border-color:var(--accent);color:var(--accent)}
+  #diffFull .df-body{flex:1;min-height:0;margin:0;border:0;border-radius:0;overflow:hidden;display:flex}
+  #diffFull .df-body .diff-body{flex:1;overflow:auto;font-size:inherit;padding-bottom:env(safe-area-inset-bottom)}
+  #diffFull.wrap .dl{white-space:pre-wrap;min-width:0}
+  #diffFull.wrap .dl .code{word-break:break-word}
+  /* barra de reconexión */
+  #connBar{display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;padding:7px 12px;border-bottom:1px solid var(--line);font-size:13px}
+  #connBar[hidden]{display:none}
+  #connBar.down{background:color-mix(in srgb,var(--bad) 16%,var(--panel))}
+  #connBar.up{background:color-mix(in srgb,var(--ok) 18%,var(--panel))}
+  #connBar #connText{flex:1;min-width:0;font-variant-numeric:tabular-nums}
+  #connBar small{flex-basis:100%;order:3;color:var(--muted)} #connBar small:empty{display:none}
+  #connBar button{flex:none;min-height:30px;padding:2px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--text);font-size:13px}
+  #connBar.up button{display:none}
 </style>
 </head>
 <body>
@@ -397,7 +423,8 @@
   <button class="icon" id="findNext" title="Siguiente (Enter)" aria-label="Siguiente">▼</button>
   <button class="icon" id="findClose" title="Cerrar (Esc)" aria-label="Cerrar búsqueda">✕</button>
 </div>
-<div id="cwdbar"><span id="cwd"></span><button id="modeBtn" title="Modo de permisos"></button><button id="modelBtn" title="Modelo de esta pestaña"></button></div>
+<div id="cwdbar"><span id="cwd"></span><button id="modeBtn" title="Modo de permisos"></button><button id="modelBtn" title="Modelo de esta pestaña"></button><button id="convBtn" hidden title="Lo gastado en esta conversación (toca para ver el uso)"></button></div>
+<div id="connBar" hidden role="status" aria-live="polite"><span id="connText"></span><small id="connHint"></small><button id="connRetry" type="button">Reintentar</button></div>
 <div id="updateBar" hidden><span id="updateText"></span><a id="updateLink" target="_blank" rel="noopener noreferrer">Ver novedades</a><button id="updateLater" title="No avisar de esta versión">✕</button></div>
 <div id="budgetBar" hidden><span id="budgetText"></span><button id="budgetGo">Ver uso</button><button id="budgetOverride" hidden>Continuar este mes</button><button id="budgetLater" title="No avisar de nuevo este mes">✕</button></div>
 <div id="alertBar" hidden>
@@ -538,7 +565,7 @@ function applyTabStatus(){
   if(!tabsInfo.some(t=>t.id===activeTab)){activeTab=tabsInfo[0].id;showTab(activeTab);return}
   tabsInfo.forEach(t=>logFor(t.id));
   const t=tabsInfo.find(x=>x.id===activeTab);
-  Object.assign(status,{busy:t.busy,queued:t.queued||0,cwd:t.cwd,session:t.session,mode:t.mode,model:t.model,pending:t.pending,approve_task:!!t.approve_task,since:t.since,always:t.always,name:t.name,tab:t.id,engine:t.engine||'claude'});
+  Object.assign(status,{busy:t.busy,queued:t.queued||0,cwd:t.cwd,session:t.session,mode:t.mode,model:t.model,pending:t.pending,approve_task:!!t.approve_task,conv:t.conv,since:t.since,always:t.always,name:t.name,tab:t.id,engine:t.engine||'claude'});
   const m=logs[activeTab]; if(m&&m.id!=='log'){showTab(activeTab,{scroll:false});return}
   paintTabs();
 }
@@ -695,6 +722,7 @@ function budgetSection(b){
     <div class="budget-row"><label for="bgLimit">US$</label><input id="bgLimit" type="number" min="0" step="1" inputmode="decimal" value="${b.limit||''}" placeholder="sin límite">
       <label for="bgWarn">avisar al</label><input id="bgWarn" type="number" min="50" max="100" step="5" value="${b.warn}"><span>%</span>
       <button id="bgSave" class="primary">Guardar</button>${b.blocked?'<button id="bgOverride">Continuar este mes</button>':''}</div>
+    <div class="budget-row"><label for="bgTask">Avisar si una tarea cuesta más de US$</label><input id="bgTask" type="number" min="0" step="0.5" inputmode="decimal" value="${b.task_warn||''}" placeholder="sin aviso"></div>
     <p class="note">Al llegar al límite no se corta la tarea en curso: solo dejan de iniciarse tareas nuevas, también las de la cola. Usa el costo estimado de Claude Code; con un gateway el cobro real puede ser distinto. 0 o vacío = sin límite.</p>`;
 }
 function paintUpdate(){
@@ -719,10 +747,17 @@ const engineModels=()=>engineOf().models||status.models||[];
 const modelLabel=v=>(engineModels().find(m=>m.value===v)||{}).label||v;
 function paintModel(){
   const b=$('#modelBtn'), m=status.model||'default', list=engineModels();
-  b.hidden=list.length<2;   // con un solo modelo configurado no hay nada que elegir
+  b.hidden=list.length<2&&!caps().discover_models;   // con un solo modelo no hay nada que elegir (Codex los informa al abrir)
   b.textContent='🧠 '+modelLabel(m); b.classList.toggle('custom',m!=='default');
 }
-function modelDialog(){
+// Lo gastado en la conversación abierta (costo si el agente lo informa; si no, tokens)
+function paintConv(){
+  const c=status.conv||{}, b=$('#convBtn'); if(!b)return;
+  b.hidden=!(c.cost>0||c.tokens>0);
+  b.textContent=c.cost>0?'💲 '+usd(c.cost):'🔢 '+ktok(c.tokens||0)+' tokens';
+  b.title=`Esta conversación: ${c.tasks||0} tarea(s)${c.cost>0?', '+usd(c.cost):''}, ${ktok(c.tokens||0)} tokens. Toca para ver el uso.`;
+}
+function modelDialog(refreshed){
   showDialog(`<h3>🧠 Modelo</h3><p class="note">Solo para la pestaña «${esc(status.name||'')}». Se aplica de inmediato, en todos tus dispositivos. «Predeterminado» es el que tengas configurado en ${esc(agentName())}.</p>`);
   engineModels().forEach(m=>{
     const r=document.createElement('button'); r.className='mode-opt'+((status.model||'default')===m.value?' on':''); r.dataset.model=m.value;
@@ -730,6 +765,15 @@ function modelDialog(){
     r.onclick=async()=>{dlg.close();if(m.value!==(status.model||'default')){const j=await api('/api/cmd',{cmd:'model',arg:m.value});if(j.status)setStatus(j.status)}};
     $('#dlgBody').appendChild(r);
   });
+  // Codex informa sus modelos: se piden al abrir (la primera vez puede tardar unos segundos)
+  if(caps().discover_models&&!refreshed){
+    const n=document.createElement('p');n.className='note';n.id='modelsLoading';n.textContent=`Consultando los modelos de ${agentName()}…`;
+    $('#dlgBody').appendChild(n);
+    api('/api/cmd',{cmd:'models'}).then(j=>{
+      if(j.status)setStatus(j.status);
+      if(dlg.open&&$('#modelsLoading'))j.ok?modelDialog(true):($('#modelsLoading').textContent=j.error||'No se pudieron consultar los modelos');
+    });
+  }
 }
 // ---------- costo y uso ----------
 const usd=v=>v>0?(v<0.01?'US$'+v.toFixed(4):'US$'+v.toFixed(2)):'US$0';
@@ -751,7 +795,7 @@ async function usageDialog(){
     <p class="note">El costo es la estimación de Claude Code según los precios públicos: con un gateway corporativo el cobro real puede ser distinto. No se guarda el texto de las tareas. Registro: <code>${esc(j.file)}</code></p>`);
   if(!j.budget)return;
   $('#bgSave').onclick=async()=>{
-    const r=await api('/api/cmd',{cmd:'budget_set',limit:Number($('#bgLimit').value||0),warn:Number($('#bgWarn').value||80)});
+    const r=await api('/api/cmd',{cmd:'budget_set',limit:Number($('#bgLimit').value||0),warn:Number($('#bgWarn').value||80),task_warn:Number($('#bgTask').value||0)});
     if(r.ok){toast(r.budget.limit?`Límite: ${usd(r.budget.limit)} al mes`:'Sin límite de gasto');usageDialog()}
   };
   const ov=$('#bgOverride'); if(ov)ov.onclick=()=>$('#budgetOverride').click();
@@ -771,6 +815,7 @@ function setStatus(s){
   status={...status,...s};
   applyTabStatus();
   $('#autoBtn').hidden=!status.approve_task;
+  paintConv();
   paintMode(); paintUpdate(); paintBudget();
   if(typeof s.now==='number')clockSkew=s.now-Date.now()/1000;
   paintDot(); updateWorking(); syncWakeLock();
@@ -842,12 +887,46 @@ function commentToggle(actions,label,{placeholder,submit,cls,send}){
 }
 // Diff estilo GitHub: líneas quitadas en rojo, agregadas en verde, con números de línea
 const DIFF_FOLD=30;   // sobre este número de líneas se muestra plegado
+// Diff a pantalla completa: sin recortar, con desplazamiento lateral, tamaño de letra y ajuste de líneas
+function openDiffFull(box){
+  let v=$('#diffFull');
+  if(!v){
+    v=document.createElement('dialog');v.id='diffFull';v.setAttribute('aria-label','Diff a pantalla completa');
+    v.innerHTML=`<div class="df-bar"><span class="df-title"></span><span class="df-count"></span>
+      <button type="button" data-df="smaller" title="Letra más chica" aria-label="Letra más chica">A−</button>
+      <button type="button" data-df="bigger" title="Letra más grande" aria-label="Letra más grande">A+</button>
+      <button type="button" data-df="wrap" title="Ajustar las líneas largas" aria-pressed="false">↩︎ Ajustar</button>
+      <button type="button" data-df="close" title="Cerrar (Esc)" aria-label="Cerrar">✕</button></div>
+      <div class="df-body diff"></div>`;
+    document.body.appendChild(v);
+    let size=13; try{size=+localStorage.getItem('cr_diffSize')||13}catch(_){}
+    const apply=()=>{v.querySelector('.df-body').style.fontSize=size+'px';try{localStorage.setItem('cr_diffSize',size)}catch(_){}};
+    v.addEventListener('click',e=>{const b=e.target.closest('[data-df]');if(!b)return;
+      const k=b.dataset.df;
+      if(k==='close')v.close();
+      else if(k==='smaller'){size=Math.max(10,size-1);apply()}
+      else if(k==='bigger'){size=Math.min(22,size+1);apply()}
+      else if(k==='wrap'){const on=v.classList.toggle('wrap');b.setAttribute('aria-pressed',String(on))}});
+    v._apply=apply;
+  }
+  const card=box.closest('.card,.changes');
+  v.querySelector('.df-title').textContent=(card?.querySelector('h3,summary')?.textContent||'Diff').replace(/^\s*🛂\s*/,'').trim();
+  v.querySelector('.df-count').innerHTML=box.querySelector('.diff-head')?.querySelector('.plus')?.outerHTML+' '+(box.querySelector('.diff-head .minus')?.outerHTML||'');
+  const body=v.querySelector('.df-body');
+  body.className='df-body diff'+(box.classList.contains('nonum')?' nonum':'');
+  body.innerHTML='';const inner=box.querySelector('.diff-body').cloneNode(true);inner.classList.remove('folded');body.appendChild(inner);
+  v._apply();v.showModal();inner.scrollTop=0;
+}
 function renderDiff(d){
   const box=document.createElement('div');
   box.className='diff'+(d.numbered?'':' nonum');
   const notes=[d.new_file?'archivo nuevo':'', !d.numbered?'sin números de línea (no se pudo leer el archivo)':'', d.truncated?'recortado':''].filter(Boolean);
-  box.appendChild(div('diff-head',`<span class="plus">+${d.add}</span> <span class="minus">−${d.del}</span>`+
-    (notes.length?` <span class="note">· ${esc(notes.join(' · '))}</span>`:'')));
+  const head=div('diff-head',`<span class="dh-sum"><span class="plus">+${d.add}</span> <span class="minus">−${d.del}</span>`+
+    (notes.length?` <span class="note">· ${esc(notes.join(' · '))}</span>`:'')+'</span>');
+  const big=document.createElement('button');big.className='diff-full';big.type='button';
+  big.title='Ver el diff a pantalla completa';big.setAttribute('aria-label','Ver el diff a pantalla completa');big.textContent='⤢';
+  big.onclick=()=>openDiffFull(box);
+  head.appendChild(big); box.appendChild(head);
   const body=document.createElement('div');body.className='diff-body';
   body.innerHTML=d.lines.map(l=>{
     if(l.t==='hunk')return `<div class="dl hunk"><span class="ln"></span><span class="ln"></span><span class="code">${d.numbered?`@@ línea ${l.n} @@`:'⋯'}</span></div>`;
@@ -1539,8 +1618,31 @@ function paintDot(){
   d.className=!connOk?'off':(status.busy?'busy':'idle');
   d.title=connOk?`conectado (${mode==='sse'?'tiempo real':'sondeo'})`:'reconectando…';
 }
-function alive(){lastSeen=Date.now(); if(!connOk){connOk=true;paintDot()}}
-function down(){if(connOk){connOk=false;paintDot()}}
+function alive(){lastSeen=Date.now(); if(!connOk){connOk=true;paintDot();connBack()}}
+function down(){if(connOk){connOk=false;paintDot()} if(!downSince){downSince=Date.now();paintConn()}}
+// Barra de reconexión: aparece tras unos segundos sin conexión con el PC (no por cortes de un instante)
+const CONN_GRACE=3000; let downSince=0, connTimer=null, connShown=false;
+function paintConn(){
+  const b=$('#connBar'); if(!b)return;
+  clearTimeout(connTimer);
+  if(!downSince)return;
+  const s=Math.round((Date.now()-downSince)/1000);
+  if(Date.now()-downSince>=CONN_GRACE){
+    const t=s<60?`${s} s`:s<3600?`${Math.floor(s/60)} min ${s%60} s`:`${Math.floor(s/3600)} h ${Math.floor(s%3600/60)} min`;
+    $('#connText').textContent=navigator.onLine===false
+      ?`📵 Este dispositivo no tiene red · sin conexión hace ${t}`
+      :`🔌 Sin conexión con el PC · reconectando… (${t})`;
+    $('#connHint').textContent=s>=20?'Revisa el Wi-Fi o la VPN, y que el PC esté encendido con Mando abierto.':'';
+    b.className='down'; b.hidden=false; connShown=true;
+  }
+  connTimer=setTimeout(paintConn,1000);
+}
+function connBack(){
+  const was=connShown; downSince=0; connShown=false; clearTimeout(connTimer);
+  const b=$('#connBar'); if(!b||!was){if(b)b.hidden=true;return}
+  $('#connText').textContent='✅ Conectado de nuevo'; $('#connHint').textContent=''; b.className='up';
+  connTimer=setTimeout(()=>{b.hidden=true},2500);
+}
 
 function applySnapshot(s){
   [log,...Object.values(logs)].forEach(m=>m.innerHTML='');decided={};openCards.clear();
@@ -1606,10 +1708,13 @@ document.addEventListener('visibilitychange',()=>{
   if(Date.now()-hiddenAt>3000||!connOk)resync();
 });
 window.addEventListener('online',resync);
+window.addEventListener('offline',()=>{down();paintConn()});
 window.addEventListener('pageshow',e=>{if(e.persisted)resync()});
 $('#dot').onclick=()=>toast($('#dot').title);
+$('#connRetry').onclick=()=>{resync();toast('Reconectando…')};
 $('#modeBtn').onclick=modeDialog;   // en el celular no hay tooltips
-$('#modelBtn').onclick=modelDialog;
+$('#modelBtn').onclick=()=>modelDialog();
+$('#convBtn').onclick=()=>usageDialog();
 $('#autoBtn').onclick=async e=>{e.stopPropagation();const j=await api('/api/cmd',{cmd:'approve_task_off'});if(j.status)setStatus(j.status)};
 showAlertBar(); setupSW();
 lastSeen=Date.now();

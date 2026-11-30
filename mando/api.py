@@ -33,7 +33,7 @@ from .agent import (
     unique_name,
 )
 from .audit import AUDIT_FILE, REQUEST, audit, audit_tail
-from .claude_sessions import list_sessions, resolve_dir
+from .claude_sessions import resolve_dir
 from .config import (
     ALLOWED_ROOTS,
     MAX_COMMENT,
@@ -245,9 +245,20 @@ async def api_cmd(body: dict[str, Any]) -> tuple[int, dict]:
     elif cmd == "sessions":
         if not agent.engine.capabilities.get("resume"):
             return 400, {"error": f"{agent.engine.label} no permite retomar conversaciones desde aquí"}
-        return 200, {"sessions": list_sessions(agent.cwd)}
+        try:
+            return 200, {"sessions": await agent.engine.sessions()}
+        except Exception as e:  # noqa: BLE001 — p. ej. Codex no responde
+            log.warning("No se pudieron listar las conversaciones: %s", e)
+            return 502, {"error": f"{agent.engine.label} no entregó sus conversaciones: {str(e)[:200]}"}
+    elif cmd == "models":   # vuelve a pedir la lista al agente (Codex: model/list)
+        try:
+            await agent.engine.refresh_models()
+        except Exception as e:  # noqa: BLE001
+            return 502, {"error": f"{agent.engine.label} no entregó sus modelos: {str(e)[:200]}"}
+        emit_status()
+        return 200, {"ok": True, "status": global_status(agent.id)}
     elif cmd == "resume":
-        if not re.fullmatch(r"[A-Za-z0-9-]{8,64}", arg):
+        if not re.fullmatch(r"[A-Za-z0-9_.:-]{3,80}", arg):
             return 400, {"error": "ID de sesión inválido"}
         await agent.reset(session_id=arg)
         audit("resume", claude_session=arg, tab=agent.name)
@@ -469,7 +480,7 @@ async def api_cmd(body: dict[str, Any]) -> tuple[int, dict]:
             return 404, {"error": "Ese mensaje ya no está en la cola"}
         return 200, {"ok": True}
     elif cmd == "model":
-        if arg not in agent.engine.models:
+        if not agent.engine.model_ok(arg):
             return 400, {"error": "Modelo no permitido (ver CLAUDE_MODELS o CODEX_MODELS)"}
         if (arg if arg != "default" else "") != agent.model:
             await agent.set_model(arg)
@@ -483,10 +494,10 @@ async def api_cmd(body: dict[str, Any]) -> tuple[int, dict]:
     elif cmd == "usage":
         return 200, {**usage.summary(), "budget": budget.info()}
     elif cmd == "budget_set":
-        info, err = budget.save(body.get("limit"), body.get("warn", 80))
+        info, err = budget.save(body.get("limit"), body.get("warn", 80), body.get("task_warn"))
         if err:
             return 400, {"error": err}
-        audit("budget_set", limit=info["limit"], warn=info["warn"])
+        audit("budget_set", limit=info["limit"], warn=info["warn"], task_warn=info["task_warn"])
         HUB.emit("info", text=f"💲 Límite de gasto mensual: US${info['limit']:.2f}" if info["limit"]
                  else "💲 Sin límite de gasto mensual")
         emit_status()

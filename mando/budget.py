@@ -33,8 +33,9 @@ def settings() -> dict[str, Any]:
     saved = STATE.get("budget") or {}
     limit = saved.get("limit", _env_float("SPEND_LIMIT_USD", 0))
     warn = saved.get("warn", int(_env_float("SPEND_WARN_PCT", 80)))
+    task_warn = saved.get("task_warn", _env_float("TASK_WARN_USD", 0))
     return {"limit": max(0.0, min(float(limit), MAX_LIMIT)), "warn": max(50, min(int(warn), 100)),
-            "override": saved.get("override", "")}
+            "override": saved.get("override", ""), "task_warn": max(0.0, min(float(task_warn), MAX_LIMIT))}
 
 
 def info(now: float | None = None) -> dict[str, Any]:
@@ -46,7 +47,8 @@ def info(now: float | None = None) -> dict[str, Any]:
     level = "off" if not s["limit"] else "over" if spent >= s["limit"] else "warn" if pct >= s["warn"] else "ok"
     override = level == "over" and s["override"] == month
     return {"limit": s["limit"], "warn": s["warn"], "spent": round(spent, 4), "pct": pct, "level": level,
-            "month": month, "override": override, "blocked": level == "over" and not override}
+            "month": month, "override": override, "blocked": level == "over" and not override,
+            "task_warn": s["task_warn"]}
 
 
 def blocked() -> bool:
@@ -59,19 +61,30 @@ def blocked_message() -> str:
             "Puedes subir el límite o continuar este mes en ☰ → 💲 Uso.")
 
 
-def save(limit: Any, warn: Any) -> tuple[dict[str, Any] | None, str | None]:
+def save(limit: Any, warn: Any, task_warn: Any = None) -> tuple[dict[str, Any] | None, str | None]:
     try:
         limit = round(float(limit), 2)
         warn = int(warn)
+        task_warn = settings()["task_warn"] if task_warn is None else round(float(task_warn), 4)
     except (TypeError, ValueError):
         return None, "Límite inválido"
+    if not 0 <= task_warn <= MAX_LIMIT:
+        return None, "El aviso por tarea debe ser 0 (sin aviso) o un monto positivo"
     if not 0 <= limit <= MAX_LIMIT:
         return None, f"El límite debe estar entre 0 y {MAX_LIMIT:,.0f} USD (0 = sin límite)"
     if not 50 <= warn <= 100:
         return None, "El aviso debe estar entre el 50 % y el 100 %"
-    STATE["budget"] = {**(STATE.get("budget") or {}), "limit": limit, "warn": warn}
+    STATE["budget"] = {**(STATE.get("budget") or {}), "limit": limit, "warn": warn, "task_warn": task_warn}
     save_state(STATE)
     return info(), None
+
+
+def task_notice(cost: float | None) -> str | None:
+    """Aviso si una sola tarea costó más que el monto elegido."""
+    limit = settings()["task_warn"]
+    if limit and cost and cost >= limit:
+        return f"💲 Esta tarea costó US${cost:.2f}: más que tu aviso de US${limit:.2f} por tarea."
+    return None
 
 
 def allow_this_month() -> dict[str, Any]:

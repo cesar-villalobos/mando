@@ -64,6 +64,10 @@ def model_label(value: str) -> str:
     return MODEL_LABELS.get(value, value)
 
 
+def model_options(models: list[str], labels: dict[str, str]) -> list[dict[str, str]]:
+    return [{"value": m, "label": labels.get(m) or model_label(m)} for m in models]
+
+
 MAX_TABS = int(os.getenv("MAX_SESSIONS", "6"))   # cada sesión mantiene su propio proceso de Claude Code
 MAX_TAB_NAME = 30
 MAX_QUEUE = 10   # mensajes en cola por sesión
@@ -87,6 +91,10 @@ class Agent:
         # último total acumulado informado por sesión, para registrar solo lo gastado en cada turno
         self.cost_seen: dict[str, float] = {str(k): float(v) for k, v in (tab.get("cost_seen") or {}).items()
                                             if isinstance(v, (int, float))}
+        # lo gastado en la conversación actual (se reinicia al empezar otra)
+        conv = tab.get("conv") if isinstance(tab.get("conv"), dict) else {}
+        self.conv: dict[str, Any] = {"cost": float(conv.get("cost") or 0), "tokens": int(conv.get("tokens") or 0),
+                                     "tasks": int(conv.get("tasks") or 0)}
         self.closed = False
         self.finishing = False
         self.stopping = False   # se pidió detener la tarea en curso
@@ -100,7 +108,7 @@ class Agent:
         self.rules: list[dict[str, Any]] = shared_rules()
         self.engine = engine_class(tab.get("engine"))(self)   # el agente de esta pestaña
         saved_model = tab.get("model") or ""
-        self.model: str = saved_model if saved_model in self.engine.models else ""  # "" = predeterminado
+        self.model: str = saved_model if saved_model and self.engine.model_ok(saved_model) else ""  # "" = predeterminado
         saved_mode = tab.get("mode")
         modes = self.engine.capabilities.get("modes") or list(PERMISSION_MODES)
         self.mode: str = saved_mode if saved_mode in modes else (DEFAULT_MODE if DEFAULT_MODE in modes else modes[0])
@@ -170,8 +178,14 @@ class Agent:
         before = budget.info()
         rec = usage.record(tab=self.name, tab_id=self.id, cost=cost, usage=r.usage, duration=self.elapsed(),
                            turns=r.turns, model=r.model or self.model or MODEL or "default", ok=not r.is_error)
+        self.conv = {"cost": round(self.conv["cost"] + (cost or 0), 6), "tokens": self.conv["tokens"] + rec["in"] + rec["out"],
+                     "tasks": self.conv["tasks"] + 1}
+        self.persist()
         self.emit("done", ok=not r.is_error, cost=cost, tokens=rec["in"] + rec["out"],
                   duration=self.elapsed())  # para avisar al terminar tareas largas
+        big = budget.task_notice(cost)
+        if big:
+            self.emit("info", text=big)
         notice = budget.crossed(before, budget.info())
         if notice:
             HUB.emit("info", text=notice)   # en todas las pestañas
@@ -227,7 +241,7 @@ class Agent:
 
     def tab_state(self) -> dict[str, Any]:
         return {"id": self.id, "name": self.name, "cwd": self.cwd, "session_id": self.session_id, "mode": self.mode,
-                "model": self.model, "engine": self.engine.name, "cost_seen": self.cost_seen}
+                "model": self.model, "engine": self.engine.name, "cost_seen": self.cost_seen, "conv": self.conv}
 
     def persist(self) -> None:
         AGENTS.persist()
@@ -242,7 +256,8 @@ class Agent:
             "session": self.session_id,
             "pending": sum(1 for p in PENDING.values() if p.tab == self.id),
             "pending_refs": [k for k, p in PENDING.items() if p.tab == self.id],
-            "approve_task": self.approve_task,   # la interfaz cierra solo las que ya no están
+            "approve_task": self.approve_task,
+            "conv": self.conv,   # lo gastado en la conversación actual   # la interfaz cierra solo las que ya no están
             "always": sorted(self.always_allow),
             "mode": self.mode,
             "model": self.model or "default",
@@ -449,6 +464,7 @@ class Agent:
         if cwd:
             self.cwd = cwd
         self.always_allow.clear()
+        self.conv = {"cost": 0.0, "tokens": 0, "tasks": 0}   # otra conversación: el contador parte de cero
         self.persist()
 
     def submit(self, prompt: str, images: list[dict[str, Any]] | None = None,
@@ -621,8 +637,8 @@ def global_status(tab_id: Any = None) -> dict[str, Any]:
         "tab": agent.id,
         "tabs": [a.status() for a in AGENTS],
         "max_tabs": MAX_TABS,
-        "models": [{"value": m, "label": model_label(m)} for m in agent.engine.models],   # los del motor de la pestaña
-        "engines": [{**e, "models": [{"value": m, "label": model_label(m)} for m in e["models"]]}
+        "models": model_options(agent.engine.model_list(), agent.engine.model_labels()),   # los del motor de la pestaña
+        "engines": [{**e, "models": model_options(e["models"], e.pop("labels", {}))}
                     for e in available_engines()],   # Claude Code y, si está instalado, Codex
         "version": __version__,
         "update": update_info(),   # versión nueva disponible, si la hay
