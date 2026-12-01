@@ -205,6 +205,7 @@ class ClaudeEngine(Engine):
             images.clear()  # no retener las imágenes en memoria más de lo necesario
         else:
             await self.client.query(prompt)
+        result: TurnResult | None = None
         async for msg in self.client.receive_response():
             if StreamEvent is not None and isinstance(msg, StreamEvent):
                 if not msg.parent_tool_use_id:  # solo el agente principal, no subagentes
@@ -218,9 +219,26 @@ class ClaudeEngine(Engine):
                         self.host.tool_used(block.name, block.input or {})
             elif isinstance(msg, ResultMessage):
                 models = list(getattr(msg, "model_usage", None) or {})
-                self.host.turn_result(TurnResult(
+                result = TurnResult(
                     is_error=bool(msg.is_error), session_id=getattr(msg, "session_id", None),
                     # total_cost_usd es acumulado: cada resultado trae el total de la sesión
                     # hasta ahí (y una sesión retomada parte del total que guardó su transcript)
                     cost=getattr(msg, "total_cost_usd", None), cost_cumulative=True, usage=getattr(msg, "usage", None) or {},
-                    turns=getattr(msg, "num_turns", None), model=models[0] if models else None))
+                    turns=getattr(msg, "num_turns", None), model=models[0] if models else None)
+        await self._report_context()   # antes del «done», para que el estado ya lo traiga
+        if result is not None:
+            self.host.turn_result(result)
+
+    async def _report_context(self) -> None:
+        """Cuánto de la ventana de contexto ocupa la conversación (lo mismo que muestra /context)."""
+        getter = getattr(self.client, "get_context_usage", None)
+        if getter is None:
+            return
+        try:
+            u = await asyncio.wait_for(getter(), 10)
+        except Exception as e:  # noqa: BLE001 — versiones del CLI sin este dato: no se muestra
+            log.debug("Sin uso de contexto: %s", e)
+            return
+        if isinstance(u, dict) and u.get("maxTokens"):
+            self.host.context_usage(int(u.get("totalTokens") or 0), int(u["maxTokens"]),
+                                    auto_compact=bool(u.get("isAutoCompactEnabled")))

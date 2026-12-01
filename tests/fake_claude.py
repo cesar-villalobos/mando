@@ -54,6 +54,15 @@ class FakeClient:
     async def set_model(self, model):
         print(f"FAKE set_model {model}", flush=True)
 
+    async def get_context_usage(self):
+        # cada turno «ocupa» más contexto: 30 %, 60 %, 85 %… (FAKE_CONTEXT=0 lo desactiva)
+        if os.getenv("FAKE_CONTEXT") == "0":
+            raise RuntimeError("sin get_context_usage")
+        self.turns_done = getattr(self, "turns_done", 0) + 1
+        used = min([60000, 120000, 170000, 190000][min(self.turns_done, 4) - 1], 200000)
+        return {"totalTokens": used, "maxTokens": 200000, "rawMaxTokens": 200000, "percentage": used / 2000,
+                "model": "fake", "isAutoCompactEnabled": True, "categories": []}
+
     async def get_server_info(self):
         print("FAKE get_server_info", flush=True)
         return {"commands": [

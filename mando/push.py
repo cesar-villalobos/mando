@@ -233,8 +233,10 @@ def _deliver(targets: list[tuple[str, dict[str, Any]]], message: dict[str, Any])
     return sent
 
 
-async def notify(kind: str, ref: str = "", *, only: str | None = None, force: bool = False) -> int:
-    """kind: decision | done | error | test. Nunca lleva detalles de la tarea."""
+async def notify(kind: str, ref: str = "", *, only: str | None = None, force: bool = False,
+                 stats: dict[str, int] | None = None) -> int:
+    """kind: decision | done | error | test. Nunca lleva detalles de la tarea: a lo más, al terminar,
+    cuánto duró y cuántos archivos cambió (números)."""
     from .sessions import SESSIONS  # evita un import circular
     if not PUSH_ENABLED:
         return 0
@@ -245,23 +247,29 @@ async def notify(kind: str, ref: str = "", *, only: str | None = None, force: bo
                if (only is None or sid == only) and (force or not is_live(sid))]
     if not targets:
         return 0
-    return await asyncio.to_thread(_deliver, targets, {"k": kind, "ref": ref, "ts": int(time.time())})
+    msg: dict[str, Any] = {"k": kind, "ref": ref, "ts": int(time.time())}
+    for k, v in (stats or {}).items():
+        if k in ("d", "f") and isinstance(v, int) and not isinstance(v, bool) and 0 <= v < 10**7:
+            msg[k] = v
+    return await asyncio.to_thread(_deliver, targets, msg)
 
 
 def on_event(ev: dict[str, Any]) -> None:
     """Escucha los eventos del hub y avisa lo que importa con la app cerrada."""
     t = ev.get("type")
+    stats = None
     if t in ("perm", "question"):
         kind = "decision"
-    elif t == "done" and (ev.get("duration") or 0) >= PUSH_DONE_AFTER:
+    elif t == "task_end":   # al terminar una tarea (después del resumen de cambios): con o sin error
+        if ev.get("ok") and (ev.get("duration") or 0) < PUSH_DONE_AFTER:
+            return
         kind = "done" if ev.get("ok") else "error"
-    elif t == "error":
-        kind = "error"
+        stats = {"d": int(ev.get("duration") or 0), "f": int(ev.get("files") or 0)}
     elif t == "daily_summary":
         kind = "summary"
     else:
         return
     try:
-        asyncio.get_running_loop().create_task(notify(kind, str(ev.get("ref") or "")))
+        asyncio.get_running_loop().create_task(notify(kind, str(ev.get("ref") or ""), stats=stats))
     except RuntimeError:
         pass

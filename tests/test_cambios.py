@@ -1,5 +1,6 @@
 """Resumen de cambios al terminar una tarea: herramientas de edición y, en git, todo lo que cambió."""
 
+import json
 import subprocess
 
 import pytest
@@ -97,3 +98,44 @@ print(t2.summary())
     out = r.stdout.splitlines()
     assert out[0] == "1 otro.py 1 0 ['más de la tarea']"     # solo la línea nueva, no el cambio previo
     assert out[1] == "None"                                     # sin cambios: sin resumen
+
+
+def test_deshacer_los_cambios_de_una_tarea(make_server, tmp_path):
+    w = project(tmp_path)
+    s = run_task(make_server, w)
+    ev = changes_event(s)
+    assert ev["undo"] and ev["undoable"] == 5                      # incluye el binario nuevo (logo.png)
+    (w / "conf.ini").write_text("a=9\n")                          # el usuario lo cambió después: no se toca
+    st, j = s.api("/api/cmd", {"cmd": "undo_changes", "arg": ev["undo"]})
+    assert st == 200, j
+    assert sorted(j["done"]) == ["app.py", "logo.png", "nuevo.py", "viejo.txt"]
+    assert j["skipped"] == [{"path": "conf.ini", "reason": "cambió después de la tarea"}]
+    assert (w / "app.py").read_text() == "def f():\n    return 1\n"
+    assert not (w / "nuevo.py").exists() and not (w / "logo.png").exists()   # los creados se borran
+    assert (w / "viejo.txt").read_text() == "adiós\n"              # el borrado «con un comando» vuelve
+    assert (w / "conf.ini").read_text() == "a=9\n"
+    assert (w / "otro.py").read_text() == "cambio mío previo\n"    # lo previo a la tarea, intacto
+    info, _ = s.wait_for(lambda e: e["type"] == "info" and e["text"].startswith("↩️"))
+    assert "4 archivos" in info["text"] and "conf.ini (cambió después de la tarea)" in info["text"]
+    s.wait_for(lambda e: e["type"] == "changes_undone" and e["ref"] == ev["undo"])
+    assert s.api("/api/cmd", {"cmd": "undo_changes", "arg": ev["undo"]})[0] == 410   # una sola vez
+    audit = (s.log.parent / ".mando-audit.jsonl").read_text()
+    assert '"undo_changes"' in audit
+
+
+def test_deshacer_fuera_de_las_carpetas_permitidas(tmp_path):
+    code = """
+import json
+from pathlib import Path
+from mando import changes
+w = Path.cwd() / "w"; w.mkdir(); f = w / "a.txt"; f.write_text("antes")
+t = changes.Tracker(str(w)); t.before_tool("Write", {"file_path": str(f)}); f.write_text("después")
+ev = t.summary()
+r = changes.undo(ev["undo"], allowed=lambda p: False)
+print(json.dumps([r, f.read_text(), changes.undo("nada")]))
+"""
+    p = run_python(tmp_path, code)
+    assert p.returncode == 0, p.stderr
+    r, content, missing = json.loads(p.stdout.strip().splitlines()[-1])
+    assert r == {"done": [], "skipped": [{"path": "a.txt", "reason": "fuera de las carpetas permitidas"}]}
+    assert content == "después" and missing is None

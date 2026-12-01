@@ -129,6 +129,37 @@ def main():
                  "updatedAt": 1764100000, "status": {"type": "notLoaded"}},
                 {"id": "th-otro", "name": "Migración", "preview": "x", "createdAt": "2026-11-20T10:00:00Z",
                  "updatedAt": "2026-11-21T10:00:00Z"}], "nextCursor": None}})
+        elif method == "skills/list":
+            send({"id": rid, "result": {"data": [{"cwd": (p.get("cwds") or [""])[0], "errors": [], "skills": [
+                {"name": "revisar-pr", "description": "Revisa un pull request", "enabled": True,
+                 "path": "/home/u/.codex/skills/revisar-pr/SKILL.md",
+                 "interface": {"displayName": "Revisar PR", "shortDescription": "Revisa un PR de GitHub"}},
+                {"name": "apagada", "description": "x", "enabled": False, "path": "/x/SKILL.md"}]}]}})
+        elif method == "review/start":
+            n_turn += 1
+            tid, turn_id = p["threadId"], f"tu-{n_turn}"
+            send({"id": rid, "result": {"turn": {"id": turn_id, "status": "inProgress", "items": []}}})
+            def review(tid=tid, turn_id=turn_id):
+                tp = {"threadId": tid, "turnId": turn_id}
+                notify("turn/started", {"threadId": tid, "turn": {"id": turn_id, "status": "inProgress"}})
+                notify("item/completed", {**tp, "item": {"type": "agentMessage", "id": "r1",
+                                                         "text": f"Revisión ({p['target']['type']}): sin problemas graves."}})
+                notify("thread/tokenUsage/updated", {**tp, "tokenUsage": {"last": {"inputTokens": 150000, "outputTokens": 2000},
+                                                                          "modelContextWindow": 200000}})
+                notify("turn/completed", {"threadId": tid, "turn": {"id": turn_id, "status": "completed"}})
+            threading.Thread(target=review, daemon=True).start()
+        elif method == "thread/compact/start":
+            send({"id": rid, "result": {}})
+            n_turn += 1
+            tid, turn_id = p["threadId"], f"tu-{n_turn}"
+            def compact(tid=tid, turn_id=turn_id):
+                time.sleep(0.2)
+                notify("turn/started", {"threadId": tid, "turn": {"id": turn_id, "status": "inProgress"}})
+                notify("item/completed", {"threadId": tid, "turnId": turn_id, "item": {"type": "contextCompaction", "id": "k1"}})
+                notify("thread/tokenUsage/updated", {"threadId": tid, "turnId": turn_id, "tokenUsage": {
+                    "last": {"inputTokens": 20000, "outputTokens": 500}, "modelContextWindow": 200000}})
+                notify("turn/completed", {"threadId": tid, "turn": {"id": turn_id, "status": "completed"}})
+            threading.Thread(target=compact, daemon=True).start()
         elif method == "turn/start":
             n_turn += 1
             tid, turn_id = p["threadId"], f"tu-{n_turn}"

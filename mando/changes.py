@@ -7,13 +7,18 @@ Dos fuentes que se combinan:
   comandos (sed, npm, un formateador…): al empezar se guarda el commit y el contenido de los archivos
   que ya tenían cambios, para mostrar solo lo que cambió en esta tarea y no los cambios previos.
 
-No modifica el repositorio (solo lee con git).
+No modifica el repositorio (solo lee con git). Lo único que escribe es «deshacer»: con el contenido
+de antes guardado en memoria, devuelve cada archivo a como estaba al empezar la tarea, solo si nadie
+lo cambió después.
 """
 
 from __future__ import annotations
 
+import hashlib
 import os
+import secrets
 import subprocess
+from collections import OrderedDict
 from pathlib import Path
 from typing import Any
 
@@ -24,6 +29,59 @@ MAX_FILES = 50               # archivos con diff en el resumen (el resto solo se
 MAX_SNAPSHOT = 5_000_000     # bytes guardados al inicio de los archivos que ya tenían cambios
 GIT_TIMEOUT = 10
 MISSING = object()           # el archivo no existía
+MAX_CHECKPOINTS = 20         # tareas que se pueden deshacer (en memoria: no sobreviven a un reinicio)
+MAX_CHECKPOINT_BYTES = 20_000_000
+
+# id → {"cwd", "files": [(ruta, contenido antes, huella después)]}
+CHECKPOINTS: OrderedDict[str, dict[str, Any]] = OrderedDict()
+
+
+def _fingerprint(b: bytes | None | object) -> str | None:
+    if b is MISSING:
+        return "missing"
+    return hashlib.sha256(b).hexdigest() if isinstance(b, bytes) else None
+
+
+def _save_checkpoint(cwd: str, files: list[tuple[str, bytes | object, str]]) -> str:
+    cid = secrets.token_hex(6)
+    CHECKPOINTS[cid] = {"cwd": cwd, "files": files}
+    total = 0
+    for k in reversed(list(CHECKPOINTS)):   # los más nuevos primero; se descartan los viejos
+        total += sum(len(b) for _, b, _ in CHECKPOINTS[k]["files"] if isinstance(b, bytes))
+        if (total > MAX_CHECKPOINT_BYTES or len(CHECKPOINTS) > MAX_CHECKPOINTS) and k != cid:
+            CHECKPOINTS.pop(k, None)
+    return cid
+
+
+def undo(cid: str, allowed: Any = None) -> dict[str, Any] | None:
+    """Devuelve los archivos de una tarea a como estaban antes. None si ya no se puede.
+    `allowed(ruta)` dice si se puede escribir esa ruta (dentro de las carpetas permitidas)."""
+    cp = CHECKPOINTS.pop(cid, None)
+    if cp is None:
+        return None
+    done: list[str] = []
+    skipped: list[dict[str, str]] = []
+    for path, before, after in cp["files"]:
+        p = Path(path)
+        rel = os.path.relpath(path, cp["cwd"]) if path.startswith(cp["cwd"].rstrip("/") + "/") else path
+        if allowed is not None and not allowed(path):
+            skipped.append({"path": rel, "reason": "fuera de las carpetas permitidas"})
+            continue
+        if _fingerprint(_read(p)) != after:
+            skipped.append({"path": rel, "reason": "cambió después de la tarea"})
+            continue
+        try:
+            if before is MISSING:
+                if p.exists():
+                    p.unlink()
+            else:
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_bytes(before)
+        except OSError as e:
+            skipped.append({"path": rel, "reason": e.strerror or "no se pudo escribir"})
+            continue
+        done.append(rel)
+    return {"done": done, "skipped": skipped}
 
 
 def _git(cwd: str, *args: str) -> bytes | None:
@@ -139,10 +197,14 @@ class Tracker:
         for key, b in self.originals.items():
             before[key] = b   # lo leído justo antes de la edición es lo más exacto
         files: list[dict[str, Any]] = []
+        restore: list[tuple[str, bytes | object, str]] = []   # para «deshacer»
         for key in sorted(before, key=self._rel):
             old, new = before[key], _read(Path(key))
             if old == new:
                 continue
+            after = _fingerprint(new)
+            if (isinstance(old, bytes) or old is MISSING) and after:
+                restore.append((key, old, after))
             status = "added" if old is MISSING else "deleted" if new is MISSING else "modified"
             item: dict[str, Any] = {"path": self._rel(key), "status": status}
             a, b = _text(old), _text(new)
@@ -156,5 +218,8 @@ class Tracker:
             return None
         for f in files:
             f["del"] = f.pop("del_")
-        return {"files": files[:MAX_FILES], "total": len(files), "add": sum(f["add"] for f in files),
-                "del": sum(f["del"] for f in files), "git": bool(self.root)}
+        out = {"files": files[:MAX_FILES], "total": len(files), "add": sum(f["add"] for f in files),
+               "del": sum(f["del"] for f in files), "git": bool(self.root)}
+        if restore:
+            out.update(undo=_save_checkpoint(self.cwd, restore), undoable=len(restore))
+        return out

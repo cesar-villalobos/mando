@@ -71,6 +71,9 @@ Claude Code sigue necesitando acceso a internet para hablar con la API de Claude
   - «Predeterminado» es el que tengas configurado en Claude Code.
   - La lista se define con `CLAUDE_MODELS`. Con un gateway, pon los nombres exactos que acepte, por ejemplo `default,claude-sonnet-5,claude-opus-5`.
 - **Tema** (☰ → 🌓 Tema): automático (según el sistema), claro u oscuro. Se guarda en cada dispositivo.
+- **Repetir o editar el último mensaje:** bajo tu último mensaje aparecen «✏️ Editar» (lo copia al cuadro) y «↻ Repetir». Con el cuadro vacío, ↑ también lo trae.
+- **Uso del contexto:** la barra de la pestaña muestra cuánto de la ventana de contexto ocupa la conversación (📚, en ámbar desde el 70 % y en rojo desde el 85 %). Al pasar el 80 % avisa una vez, y al tocarlo ofrece compactar (`/compact`) o empezar una conversación nueva.
+- **Deshacer los cambios de una tarea:** el resumen de cambios tiene «↩️ Deshacer estos cambios», que devuelve los archivos a como estaban antes de la tarea (los creados se borran y los borrados vuelven). No toca los que cambiaron después, ni los que están fuera de las carpetas permitidas. Se puede hacer una vez por tarea, mientras el servidor siga encendido.
 - **Diff a pantalla completa:** el botón ⤢ de cada diff lo abre en grande, completo, con tamaño de letra ajustable y la opción de ajustar las líneas largas.
 - **Sin conexión con el PC:** si se corta por más de unos segundos, una barra lo avisa con el tiempo que lleva y un botón para reintentar; al volver muestra «Conectado de nuevo».
 - **Aprobar todo lo de una tarea:** cuando Claude pide muchas aprobaciones seguidas, «⏩ Aprobar todo lo de esta tarea» en la tarjeta aprueba esa, las pendientes de la pestaña y lo que pida hasta que termine la tarea. Las reglas de bloqueo se siguen aplicando, queda en la auditoría, y abajo se ve «⏩ Aprobando todo» para volver a preguntar.
@@ -232,7 +235,8 @@ Además de Claude Code, una pestaña puede usar **Codex**, el agente de programa
 **Diferencias con Claude Code:**
 - Lo que Codex ejecuta sin pedir aprobación, según su política, no pasa por las reglas de Mando. Por eso el modo «Preguntar» usa la política más estricta.
 - No muestra el costo en US$: registra los tokens, y el límite de gasto no los cuenta.
-- Sin comandos «/» ni tarjeta de plan. Capturas y archivos de texto sí: las capturas se le pasan como archivos temporales privados que se borran al terminar la tarea.
+- **Comandos «/»** con autocompletado, como con Claude: `/review` (los cambios sin commit; con una rama, contra esa rama; con un commit, ese commit), `/compact`, `/init` (crea un AGENTS.md) y las skills que Codex encuentra para la carpeta (se invocan como `$nombre`).
+- Sin tarjeta de plan. Capturas y archivos de texto sí: las capturas se le pasan como archivos temporales privados que se borran al terminar la tarea.
 - **Retomar conversación** (☰) lista las conversaciones de Codex de la carpeta de la pestaña. Cada pestaña también retoma la suya al reiniciar.
 - **Modelos:** al abrir 🧠 Modelo, Mando le pregunta a Codex cuáles tiene disponibles. Para fijar la lista a mano, usa `CODEX_MODELS`, por ejemplo `default,gpt-5-codex`.
 - Muestra los tokens de cada tarea, pero no el costo: Codex no lo informa.
@@ -322,12 +326,12 @@ Si es un teléfono corporativo con gestión de dispositivos (MDM), puede que no 
 - Con el teléfono bloqueado mucho rato, el sistema congela la página y los avisos no llegan hasta que vuelves a abrirla. Para evitarlo, deja activada **Pantalla encendida mientras trabaja** (☰ → 🔔 Alertas) o usa los avisos con la app cerrada.
 
 ### Avisos con la app cerrada (Web Push, opcional)
-En ☰ → 🔔 Alertas → **📲 Avisos con la app cerrada**, actívalos en cada dispositivo. Llegan aunque cierres la app o bloquees el teléfono: «Claude necesita tu decisión» y «Claude terminó» (tareas de más de `PUSH_DONE_AFTER` segundos, 30 por defecto).
+En ☰ → 🔔 Alertas → **📲 Avisos con la app cerrada**, actívalos en cada dispositivo. Llegan aunque cierres la app o bloquees el teléfono: «Claude necesita tu decisión» y «Claude terminó» o «terminó con error» (tareas de más de `PUSH_DONE_AFTER` segundos, 30 por defecto; las que fallan avisan siempre).
 
 **Qué sale a internet:** para llegar a un teléfono con la app cerrada, el aviso tiene que pasar por el servicio de notificaciones del navegador (Apple, Google, Mozilla o Microsoft). Por eso:
 - Están **apagados** hasta que los actives en cada dispositivo, y se desactivan para todo el PC con `PUSH=0`.
 - El aviso va **cifrado de punta a punta** (RFC 8291): el servicio de push no puede leerlo.
-- Además es **genérico**: solo dice que hay una decisión o que terminó una tarea. No incluye comandos, archivos, textos, el nombre de la pestaña ni la carpeta. El detalle se ve al abrir la app, ya en tu red local. Tampoco trae botones de Aprobar/Rechazar, porque no se ve qué se aprueba.
+- Además es **genérico**: solo dice que hay una decisión o que terminó una tarea (bien o con error) y, en ese caso, dos números: cuánto duró y cuántos archivos cambió. No incluye comandos, nombres de archivos, textos, el nombre de la pestaña ni la carpeta. El detalle se ve al abrir la app, ya en tu red local. Tampoco trae botones de Aprobar/Rechazar, porque no se ve qué se aprueba.
 - El PC solo envía a los servicios de push conocidos, nunca a otras direcciones. Usa `CORP_PROXY` y `CORP_CA_BUNDLE` si están configurados.
 - Si el dispositivo tiene la app abierta, avisa la página y el push no se envía.
 - Al cerrar un dispositivo desde 🔐 Seguridad, deja de recibir avisos. La auditoría registra cuándo se activan, desactivan y prueban.

@@ -92,6 +92,8 @@ class Agent:
         self.cost_seen: dict[str, float] = {str(k): float(v) for k, v in (tab.get("cost_seen") or {}).items()
                                             if isinstance(v, (int, float))}
         # lo gastado en la conversación actual (se reinicia al empezar otra)
+        ctx = tab.get("context") if isinstance(tab.get("context"), dict) else {}
+        self.context: dict[str, Any] = ctx if ctx.get("max") else {}   # uso de la ventana de contexto
         conv = tab.get("conv") if isinstance(tab.get("conv"), dict) else {}
         self.conv: dict[str, Any] = {"cost": float(conv.get("cost") or 0), "tokens": int(conv.get("tokens") or 0),
                                      "tasks": int(conv.get("tasks") or 0)}
@@ -99,6 +101,7 @@ class Agent:
         self.finishing = False
         self.stopping = False   # se pidió detener la tarea en curso
         self.approve_task = False   # «aprobar todo en esta tarea»: hasta que termine o se detenga
+        self.task_ok: bool | None = None
         self.queue: list[dict[str, Any]] = []   # mensajes enviados mientras trabajaba
         self.tracker: changes.Tracker | None = None   # archivos que cambia la tarea en curso
         self.commands_cache: list[dict[str, str]] | None = None  # comandos «/» de esta conexión
@@ -174,6 +177,7 @@ class Agent:
         if r.session_id:
             self.session_id = r.session_id
             self.persist()
+        self.task_ok = not r.is_error
         cost = self.turn_cost(r)
         before = budget.info()
         rec = usage.record(tab=self.name, tab_id=self.id, cost=cost, usage=r.usage, duration=self.elapsed(),
@@ -205,6 +209,23 @@ class Agent:
             self.cost_seen.pop(next(iter(self.cost_seen)))
         self.persist()
         return round(total - last, 6) if total >= last else total
+
+    CONTEXT_WARN = 80   # % de la ventana de contexto a partir del cual se avisa (una vez por conversación)
+
+    def context_usage(self, used: int, maximum: int, auto_compact: bool | None = None) -> None:
+        """El motor informa cuánto de la ventana de contexto ocupa la conversación."""
+        if maximum <= 0:
+            return
+        pct = round(min(used / maximum * 100, 100), 1)
+        warned = bool(self.context.get("warned")) and pct >= self.CONTEXT_WARN - 10   # tras compactar, puede volver a avisar
+        self.context = {"used": used, "max": maximum, "pct": pct, "auto": auto_compact, "warned": warned}
+        if pct >= self.CONTEXT_WARN and not warned:
+            self.context["warned"] = True
+            tip = ("/compact para resumirla" if self.engine.capabilities.get("commands") else "una conversación nueva")
+            auto = f" Si se llena, {self.engine.label} la compactará solo." if auto_compact else ""
+            self.emit("info", text=f"📚 La conversación ya usa el {pct:.0f} % del contexto. Considera {tip} "
+                                   f"o empezar una conversación nueva.{auto}")
+        self.persist()
 
     def take_stream(self, message_id: str | None) -> dict[str, Any] | None:
         """Bloque parcial que corresponde al mensaje definitivo (mismo message_id, en orden)."""
@@ -241,7 +262,8 @@ class Agent:
 
     def tab_state(self) -> dict[str, Any]:
         return {"id": self.id, "name": self.name, "cwd": self.cwd, "session_id": self.session_id, "mode": self.mode,
-                "model": self.model, "engine": self.engine.name, "cost_seen": self.cost_seen, "conv": self.conv}
+                "model": self.model, "engine": self.engine.name, "cost_seen": self.cost_seen, "conv": self.conv,
+                "context": self.context}
 
     def persist(self) -> None:
         AGENTS.persist()
@@ -257,7 +279,8 @@ class Agent:
             "pending": sum(1 for p in PENDING.values() if p.tab == self.id),
             "pending_refs": [k for k, p in PENDING.items() if p.tab == self.id],
             "approve_task": self.approve_task,
-            "conv": self.conv,   # lo gastado en la conversación actual   # la interfaz cierra solo las que ya no están
+            "conv": self.conv,   # lo gastado en la conversación actual
+            "context": self.context,   # {used, max, pct, auto}: cuánto de la ventana de contexto ocupa   # la interfaz cierra solo las que ya no están
             "always": sorted(self.always_allow),
             "mode": self.mode,
             "model": self.model or "default",
@@ -465,6 +488,7 @@ class Agent:
             self.cwd = cwd
         self.always_allow.clear()
         self.conv = {"cost": 0.0, "tokens": 0, "tasks": 0}   # otra conversación: el contador parte de cero
+        self.context = {}
         self.persist()
 
     def submit(self, prompt: str, images: list[dict[str, Any]] | None = None,
@@ -526,19 +550,21 @@ class Agent:
         for item in list(self.queue):
             self.unqueue(item["qid"], label)
 
-    async def emit_changes(self) -> None:
-        """Al terminar (bien, con error o detenida): archivos que cambiaron en esta tarea."""
+    async def emit_changes(self) -> int:
+        """Al terminar (bien, con error o detenida): archivos que cambiaron en esta tarea (cuántos)."""
         tracker, self.tracker = self.tracker, None
         if not tracker:
-            return
+            return 0
         try:
             summary = await asyncio.to_thread(tracker.summary)
         except Exception:  # noqa: BLE001
             log.exception("No se pudo armar el resumen de cambios")
-            return
+            return 0
         if summary:
             self.emit("changes", **summary)
             audit("changes", tab=self.name, files=summary["total"], add=summary["add"], removed=summary["del"])
+            return int(summary["total"])
+        return 0
 
     async def run(self, prompt: str, images: list[dict[str, Any]] | None = None) -> None:
         # La tarea corre en su propio contexto: lo que haga Claude no se atribuye al dispositivo
@@ -548,6 +574,7 @@ class Agent:
             self.started_at = time.time()
             emit_status()
             self.tracker = await asyncio.to_thread(changes.Tracker, self.cwd) if CHANGES_SUMMARY else None
+            self.task_ok: bool | None = None   # lo fija turn_result (o un fallo); None = detenida
             try:
                 await self.engine.run(prompt, images)
             except asyncio.CancelledError:
@@ -555,11 +582,14 @@ class Agent:
                 raise
             except Exception as e:  # noqa: BLE001
                 log.exception("Fallo en el turno")
+                self.task_ok = False
                 self.emit("error", text=repr(e), duration=self.elapsed())
                 await self.close()
             finally:
                 self.close_streams()
-                await self.emit_changes()
+                files = await self.emit_changes()
+                if self.task_ok is not None:   # para el aviso al terminar: resultado, duración y archivos (sin contenido)
+                    self.emit("task_end", ok=self.task_ok, duration=round(self.elapsed()), files=files)
                 self.started_at = None
                 self.finishing = True
                 self.approve_task = False   # solo valía para esta tarea

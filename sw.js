@@ -30,7 +30,13 @@ const PUSH_TEXT = {
 self.addEventListener('push', (e) => {
   let m = {};
   try { m = e.data ? e.data.json() : {}; } catch (_) { /* aviso sin datos: genérico */ }
-  const [title, body] = PUSH_TEXT[m.k] || PUSH_TEXT.decision;
+  const [title, base] = PUSH_TEXT[m.k] || PUSH_TEXT.decision;
+  let body = base;
+  if ((m.k === 'done' || m.k === 'error') && Number.isInteger(m.d)) {   // solo números: duración y archivos
+    const dur = m.d < 60 ? `${m.d} s` : m.d < 3600 ? `${Math.floor(m.d / 60)} min` : `${Math.floor(m.d / 3600)} h ${Math.floor(m.d % 3600 / 60)} min`;
+    const files = Number.isInteger(m.f) && m.f > 0 ? ` · cambió ${m.f} archivo${m.f === 1 ? '' : 's'}` : '';
+    body = `Duró ${dur}${files}. ${base}`;
+  }
   const tag = m.k === 'decision' && m.ref ? 'cr-' + m.ref : m.k === 'test' ? 'cr-test' : m.k === 'summary' ? 'cr-summary' : 'cr-done';
   e.waitUntil(self.registration.showNotification(title, {
     body, tag, renotify: true, icon: '/icon.svg', badge: '/icon.svg',

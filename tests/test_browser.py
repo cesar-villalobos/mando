@@ -26,7 +26,7 @@ def new_context(browser, srv, viewport=None, **kw):
 
 
 def log_texts(page):
-    return [x.inner_text() for x in page.locator("#log > *").all()]
+    return [x.inner_text() for x in page.locator("#log > :not(.uactions)").all()]   # sin los botones de repetir
 
 
 def test_sincronizacion_entre_tres_pestanas(browser, make_server):
@@ -1014,8 +1014,15 @@ def test_resumen_de_cambios(browser, make_server, tmp_path):
     app.locator("summary").click()
     page.wait_for_selector(".changes details[open] .dl.add:has-text('return 2')")
     assert "binario" in page.inner_text(".changes details:has-text('logo.png')")
-    page.click(".changes .ch-actions button")
+    page.click(".changes .ch-actions button:has-text('Abrir todos')")
     assert page.locator(".changes details[open]").count() == 5
+    # deshacer: confirma y deja los archivos como antes de la tarea
+    page.on("dialog", lambda d: d.accept())
+    page.wait_for_function("!status.busy", timeout=10000)
+    page.click(".changes .ch-undo")
+    page.wait_for_selector(".changes .ch-undo:disabled:has-text('Cambios deshechos')")
+    page.wait_for_selector(".info:has-text('Se deshicieron los cambios de 5 archivos')")
+    assert (w / "app.py").read_text() == "def f():\n    return 1\n" and not (w / "nuevo.py").exists()
     ctx.close()
 
 
@@ -1297,7 +1304,9 @@ def test_pestana_con_codex(browser, make_server, tmp_path):
     assert page.locator("#dlgBody .mode-opt").count() == 3                 # los modos que entiende Codex
     page.click("#dlgClose")
     page.fill("#input", "/")
-    assert page.locator("#cmdList").is_hidden()                            # sin comandos «/» con Codex
+    page.wait_for_selector("#cmdList .cmd:has-text('/review')")             # los comandos de Codex
+    assert page.locator("#cmdList .cmd:has-text('/context')").count() == 0  # no los de Claude
+    page.keyboard.press("Escape")
     page.fill("#input", "arregla f")
     page.click("#send")
     page.wait_for_selector(".msg:not(.user):has-text('Reviso el proyecto con Codex.')")
@@ -1466,4 +1475,53 @@ def test_costo_de_la_conversacion_en_la_barra(browser, make_server):
     assert pg.inner_text("#convBtn") == "💲 US$0.0012"
     pg.click("#convBtn")
     pg.wait_for_selector("#bgTask")                                          # abre el uso, con el aviso por tarea
+    ctx.close()
+
+
+def test_repetir_y_editar_el_ultimo_mensaje(browser, make_server):
+    s = make_server("eco")
+    ctx = new_context(browser, s)
+    pg = ctx.new_page()
+    pg.goto(f"{s.base}/?token={TOKEN}")
+    pg.wait_for_selector("#input")
+    pg.fill("#input", "primero")
+    pg.click("#send")
+    pg.wait_for_selector(".uactions")
+    pg.wait_for_selector(".done", timeout=10000)
+    pg.fill("#input", "segundo")
+    pg.click("#send")
+    pg.wait_for_function("document.querySelectorAll('.msg.user').length===2")
+    assert pg.locator(".uactions").count() == 1                            # solo en el último
+    pg.click(".uactions >> text=✏️ Editar")
+    assert pg.input_value("#input") == "segundo"
+    pg.fill("#input", "")
+    pg.focus("#input")
+    pg.keyboard.press("ArrowUp")                                            # ↑ con el cuadro vacío
+    assert pg.input_value("#input") == "segundo"
+    pg.fill("#input", "")
+    pg.wait_for_function("!status.busy", timeout=10000)
+    pg.click(".uactions >> text=↻ Repetir")
+    pg.wait_for_function("document.querySelectorAll('.msg.user').length===3")
+    assert pg.locator(".msg.user").nth(2).inner_text() == "segundo"
+    ctx.close()
+
+
+def test_indicador_de_contexto(browser, make_server):
+    s = make_server("eco")
+    ctx = new_context(browser, s)
+    pg = ctx.new_page()
+    pg.goto(f"{s.base}/?token={TOKEN}")
+    pg.wait_for_selector("#input")
+    assert pg.is_hidden("#ctxBtn")
+    for i, txt in enumerate(["uno", "dos", "tres"]):
+        pg.fill("#input", txt)
+        pg.click("#send")
+        pg.wait_for_function(f"document.querySelectorAll('.done').length==={i + 1}", timeout=10000)
+    pg.wait_for_selector("#ctxBtn.full:has-text('85 %')")                  # 85 %: en rojo
+    pg.wait_for_selector(".info:has-text('del contexto')")                   # y el aviso en el chat
+    pg.click("#ctxBtn")
+    pg.wait_for_selector("#ctxCompact")
+    assert "170.0k de 200.0k" in pg.inner_text("#dlgBody")
+    pg.click("#ctxCompact")                                                 # manda /compact
+    pg.wait_for_selector(".msg.user:has-text('/compact')")
     ctx.close()

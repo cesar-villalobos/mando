@@ -157,3 +157,24 @@ import asyncio
 print(asyncio.run(push.notify("done")))
 """)
     assert out == ["False False True", "0"]
+
+
+def test_aviso_al_terminar_con_duracion_y_archivos(tmp_path):
+    """El aviso de «terminó» trae solo números (duración y archivos), nunca contenido."""
+    out = py(tmp_path, """
+import asyncio, json
+from mando import push
+sent = []
+async def fake_notify(kind, ref="", *, only=None, force=False, stats=None):
+    sent.append({"k": kind, "stats": stats})
+push.notify = fake_notify
+async def main():
+    push.on_event({"type": "task_end", "ok": True, "duration": 95, "files": 3})
+    push.on_event({"type": "task_end", "ok": True, "duration": 5, "files": 1})     # corta: sin aviso
+    push.on_event({"type": "task_end", "ok": False, "duration": 4, "files": 0})    # con error: siempre
+    push.on_event({"type": "error", "text": "Traceback secreto"})                   # lo cubre task_end
+    await asyncio.sleep(0.1)
+asyncio.run(main())
+print(json.dumps(sent))
+""")
+    assert json.loads(out[0]) == [{"k": "done", "stats": {"d": 95, "f": 3}}, {"k": "error", "stats": {"d": 4, "f": 0}}]
