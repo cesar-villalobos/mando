@@ -117,3 +117,17 @@ def test_costo_de_la_conversacion_y_aviso_por_tarea(srv):
     srv.api("/api/cmd", {"cmd": "new"})
     assert srv.api("/api/cmd", {"cmd": "status"})[1]["status"]["conv"] == {"cost": 0.0, "tokens": 0, "tasks": 0}
     assert srv.api("/api/cmd", {"cmd": "budget_set", "limit": 0, "warn": 80, "task_warn": -1})[0] == 400
+
+
+def test_uso_de_contexto_y_aviso(srv):
+    finish_task(srv)                                                   # 30 %
+    ctx = srv.api("/api/cmd", {"cmd": "status"})[1]["status"]["context"]
+    assert ctx["used"] == 60000 and ctx["max"] == 200000 and ctx["pct"] == 30.0 and ctx["auto"] is True
+    finish_task(srv)                                                   # 60 %
+    finish_task(srv)                                                   # 85 %: avisa una vez
+    ev = next(e for e in srv.events if e["type"] == "info" and "del contexto" in e["text"])
+    assert "85 %" in ev["text"] and "/compact" in ev["text"]
+    finish_task(srv)                                                   # 95 %: no repite el aviso
+    assert sum(1 for e in srv.events if e["type"] == "info" and "del contexto" in e["text"]) == 1
+    srv.api("/api/cmd", {"cmd": "new"})                                # otra conversación: sin dato hasta el próximo turno
+    assert srv.api("/api/cmd", {"cmd": "status"})[1]["status"]["context"] == {}

@@ -8,12 +8,14 @@ import os
 import re
 import secrets
 import time
+from pathlib import Path
 from typing import Any
 
 from . import (
     attachments,
     backup,
     budget,
+    changes,
     daily,
     export_md,
     jira,
@@ -195,6 +197,23 @@ async def api_cmd(body: dict[str, Any]) -> tuple[int, dict]:
     agent = AGENTS.get(body.get("tab"))   # sin «tab»: la primera sesión
     if agent is None:
         return 404, {"error": "Esa sesión ya no existe"}
+    if cmd == "undo_changes":   # devuelve los archivos de una tarea a como estaban antes
+        if agent.busy:
+            return 409, {"error": "Espera a que termine la tarea en curso (o detenla) para deshacer cambios"}
+        def allowed(path: str) -> bool:
+            p = Path(path).resolve(strict=False)
+            return any(p == Path(r).resolve() or Path(r).resolve() in p.parents for r in ALLOWED_ROOTS)
+        result = await asyncio.to_thread(changes.undo, arg, allowed)
+        if result is None:
+            return 410, {"error": "Esos cambios ya no se pueden deshacer: ya se deshicieron, o el servidor se reinició"}
+        audit("undo_changes", tab=agent.name, files=len(result["done"]), skipped=len(result["skipped"]))
+        n = len(result["done"])
+        text = f"↩️ Se deshicieron los cambios de {n} archivo{'s' if n != 1 else ''}." if n else "↩️ No se deshizo ningún archivo."
+        if result["skipped"]:
+            text += " Quedaron igual: " + ", ".join(f"{x['path']} ({x['reason']})" for x in result["skipped"][:10])
+        agent.emit("info", text=text)
+        HUB.emit("changes_undone", ref=arg, tab=agent.id, files=n)
+        return 200, {"ok": True, **result}
     if cmd == "approve_task_off":   # volver a preguntar en lo que queda de la tarea
         agent.approve_task = False
         audit("approve_task_off", tab=agent.name)

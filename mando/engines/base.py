@@ -60,6 +60,9 @@ class Host(Protocol):
     def tool_used(self, tool_name: str, data: dict[str, Any]) -> None: ...
     def turn_result(self, result: TurnResult) -> None: ...
 
+    def context_usage(self, used: int, maximum: int, auto_compact: bool | None = None) -> None:
+        """Cuánto de la ventana de contexto ocupa la conversación."""
+
 
 class Engine:
     """Base de los motores. Cada uno define sus capacidades y su forma de hablar con el agente."""

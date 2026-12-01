@@ -218,3 +218,46 @@ print(json.dumps(codex_env()))
     env = json.loads(p.stdout.strip().splitlines()[-1])
     assert env["HTTPS_PROXY"] == env["HTTP_PROXY"] == "http://openai:2"
     assert env["SSL_CERT_FILE"] == "/ca-codex.pem" and env["NO_PROXY"] == "interno" and "https_proxy" not in env
+
+
+def test_comandos_de_codex(make_server, tmp_path):
+    s = codex_server(make_server, tmp_path)
+    st, j = s.api("/api/cmd", {"cmd": "commands", "tab": s.tab})
+    assert st == 200, j
+    names = [c["name"] for c in j["commands"]]
+    assert names == ["compact", "init", "review", "revisar-pr"]                 # sin las skills apagadas
+    assert next(c for c in j["commands"] if c["name"] == "revisar-pr")["description"] == "Skill · Revisa un PR de GitHub"
+    # una skill se invoca con «$nombre» y su ítem
+    s.api("/api/send", {"text": "/revisar-pr 42", "tab": s.tab})
+    approve_all(s)
+    turn = [c for c in s.calls() if c["method"] == "turn/start"][-1]["params"]
+    assert turn["input"][0] == {"type": "skill", "name": "revisar-pr", "path": "/home/u/.codex/skills/revisar-pr/SKILL.md"}
+    assert turn["input"][-1] == {"type": "text", "text": "$revisar-pr 42"}
+    # /init manda las instrucciones para crear AGENTS.md
+    s.api("/api/send", {"text": "/init", "tab": s.tab})
+    approve_all(s)
+    assert "AGENTS.md" in [c for c in s.calls() if c["method"] == "turn/start"][-1]["params"]["input"][-1]["text"]
+
+
+def test_review_y_contexto_con_codex(make_server, tmp_path):
+    s = codex_server(make_server, tmp_path)
+    s.api("/api/send", {"text": "/review", "tab": s.tab})
+    approve_all(s)
+    rv = [c for c in s.calls() if c["method"] == "review/start"][-1]["params"]
+    assert rv["target"] == {"type": "uncommittedChanges"} and rv["delivery"] == "inline"
+    assert any(e["type"] == "assistant" and "Revisión (uncommittedChanges)" in e["text"] for e in s.events)
+    # el uso de contexto (76 %) llega al estado; todavía sin aviso
+    st = s.api("/api/cmd", {"cmd": "status", "tab": s.tab})[1]["status"]
+    assert st["context"]["pct"] == 76.0 and st["context"]["max"] == 200000
+    s.api("/api/send", {"text": "/review main", "tab": s.tab})
+    approve_all(s)
+    assert [c for c in s.calls() if c["method"] == "review/start"][-1]["params"]["target"] == {"type": "baseBranch", "branch": "main"}
+    s.api("/api/send", {"text": "/review abc1234", "tab": s.tab})
+    approve_all(s)
+    assert [c for c in s.calls() if c["method"] == "review/start"][-1]["params"]["target"]["type"] == "commit"
+    # /compact: compacta y baja el uso
+    s.api("/api/send", {"text": "/compact", "tab": s.tab})
+    approve_all(s)
+    assert any(e["type"] == "assistant" and e["text"] == "🗜️ Conversación compactada." for e in s.events)
+    st = s.api("/api/cmd", {"cmd": "status", "tab": s.tab})[1]["status"]
+    assert st["context"]["pct"] == 10.2

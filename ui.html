@@ -61,8 +61,9 @@
   #findAll[aria-pressed="true"]{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 18%,transparent)}
   #findAll[hidden]{display:none}
   #tabs .tfind{flex:none;font-size:11px;padding:0 5px;border-radius:8px;background:#ffe066;color:#000}
-  #cwdbar{display:flex;align-items:center;gap:8px;padding:4px 8px 4px 12px;border-bottom:1px solid var(--line)}
-  #cwd{flex:1;min-width:0;font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #cwdbar{display:flex;align-items:center;gap:8px;padding:4px 8px 4px 12px;border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none}
+  #cwdbar::-webkit-scrollbar{display:none}   /* con muchas fichas (modo, modelo, contexto, costo) se desliza de lado */
+  #cwd{flex:1;min-width:72px;font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   #modeBtn{flex:none;font-size:12px;padding:3px 10px;border-radius:999px;border:1px solid var(--line);background:var(--panel);color:var(--text)}
   #modeBtn.acceptEdits{border-color:var(--accent);color:var(--accent)}
   #convBtn{flex:none;font-size:12px;padding:3px 10px;border-radius:999px;border:1px solid var(--line);background:var(--panel);color:var(--muted);margin-left:6px;font-variant-numeric:tabular-nums}
@@ -234,6 +235,7 @@
   .budget-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0}
   .budget-row input{width:7em;font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:transparent;color:inherit}
   .changes h3{margin:0 0 6px;font-size:15px}
+  .ch-actions{display:flex;gap:8px;flex-wrap:wrap} .ch-undo{margin-left:auto}
   .changes .ch-sum .plus,.changes summary .plus{color:var(--add)}.changes .ch-sum .minus,.changes summary .minus{color:var(--del)}
   .changes details{border-top:1px solid var(--line)}
   .changes summary{display:flex;gap:8px;align-items:center;padding:8px 2px;cursor:pointer;list-style:none;min-height:36px}
@@ -373,6 +375,16 @@
   #connBar small{flex-basis:100%;order:3;color:var(--muted)} #connBar small:empty{display:none}
   #connBar button{flex:none;min-height:30px;padding:2px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--text);font-size:13px}
   #connBar.up button{display:none}
+  /* repetir / editar el último mensaje */
+  .uactions{align-self:flex-end;display:flex;gap:6px;margin:-4px 2px 2px}
+  .uactions button{border:0;background:none;color:var(--muted);font-size:12px;padding:4px 6px;border-radius:6px}
+  .uactions button:hover{color:var(--text);background:color-mix(in srgb,var(--text) 8%,transparent)}
+  /* uso del contexto */
+  #ctxBtn{flex:none;font-size:12px;padding:3px 10px;border-radius:999px;border:1px solid var(--line);background:var(--panel);color:var(--muted);margin-left:6px;font-variant-numeric:tabular-nums}
+  #ctxBtn[hidden]{display:none}
+  #ctxBtn.warn{border-color:#c27a00;color:#c27a00} #ctxBtn.full{border-color:var(--bad);color:var(--bad);font-weight:600}
+  .ctx-meter{height:10px;border-radius:999px;background:var(--line);overflow:hidden;margin:10px 0 6px}
+  .ctx-meter span{display:block;height:100%;background:var(--ok)} .ctx-meter.warn span{background:#c27a00} .ctx-meter.full span{background:var(--bad)}
 </style>
 </head>
 <body>
@@ -423,7 +435,7 @@
   <button class="icon" id="findNext" title="Siguiente (Enter)" aria-label="Siguiente">▼</button>
   <button class="icon" id="findClose" title="Cerrar (Esc)" aria-label="Cerrar búsqueda">✕</button>
 </div>
-<div id="cwdbar"><span id="cwd"></span><button id="modeBtn" title="Modo de permisos"></button><button id="modelBtn" title="Modelo de esta pestaña"></button><button id="convBtn" hidden title="Lo gastado en esta conversación (toca para ver el uso)"></button></div>
+<div id="cwdbar"><span id="cwd"></span><button id="modeBtn" title="Modo de permisos"></button><button id="modelBtn" title="Modelo de esta pestaña"></button><button id="ctxBtn" hidden title="Cuánto del contexto ocupa esta conversación"></button><button id="convBtn" hidden title="Lo gastado en esta conversación (toca para ver el uso)"></button></div>
 <div id="connBar" hidden role="status" aria-live="polite"><span id="connText"></span><small id="connHint"></small><button id="connRetry" type="button">Reintentar</button></div>
 <div id="updateBar" hidden><span id="updateText"></span><a id="updateLink" target="_blank" rel="noopener noreferrer">Ver novedades</a><button id="updateLater" title="No avisar de esta versión">✕</button></div>
 <div id="budgetBar" hidden><span id="budgetText"></span><button id="budgetGo">Ver uso</button><button id="budgetOverride" hidden>Continuar este mes</button><button id="budgetLater" title="No avisar de nuevo este mes">✕</button></div>
@@ -565,7 +577,7 @@ function applyTabStatus(){
   if(!tabsInfo.some(t=>t.id===activeTab)){activeTab=tabsInfo[0].id;showTab(activeTab);return}
   tabsInfo.forEach(t=>logFor(t.id));
   const t=tabsInfo.find(x=>x.id===activeTab);
-  Object.assign(status,{busy:t.busy,queued:t.queued||0,cwd:t.cwd,session:t.session,mode:t.mode,model:t.model,pending:t.pending,approve_task:!!t.approve_task,conv:t.conv,since:t.since,always:t.always,name:t.name,tab:t.id,engine:t.engine||'claude'});
+  Object.assign(status,{busy:t.busy,queued:t.queued||0,cwd:t.cwd,session:t.session,mode:t.mode,model:t.model,pending:t.pending,approve_task:!!t.approve_task,conv:t.conv,context:t.context,since:t.since,always:t.always,name:t.name,tab:t.id,engine:t.engine||'claude'});
   const m=logs[activeTab]; if(m&&m.id!=='log'){showTab(activeTab,{scroll:false});return}
   paintTabs();
 }
@@ -750,6 +762,26 @@ function paintModel(){
   b.hidden=list.length<2&&!caps().discover_models;   // con un solo modelo no hay nada que elegir (Codex los informa al abrir)
   b.textContent='🧠 '+modelLabel(m); b.classList.toggle('custom',m!=='default');
 }
+// Cuánto de la ventana de contexto ocupa la conversación
+const ctxLevel=p=>p>=85?'full':p>=70?'warn':'';
+function paintCtx(){
+  const c=status.context||{}, b=$('#ctxBtn'); if(!b)return;
+  b.hidden=!c.max; if(!c.max)return;
+  b.textContent='📚 '+Math.round(c.pct)+' %'; b.className=ctxLevel(c.pct);
+  b.title=`Contexto: ${ktok(c.used)} de ${ktok(c.max)} tokens (${Math.round(c.pct)} %). Toca para ver opciones.`;
+}
+function ctxDialog(){
+  const c=status.context||{}; if(!c.max)return;
+  const lvl=ctxLevel(c.pct), canCompact=caps().commands;
+  showDialog(`<h3>📚 Contexto de la conversación</h3>
+    <div class="ctx-meter ${lvl}" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(c.pct)}"><span style="width:${Math.min(100,c.pct)}%"></span></div>
+    <p><b>${Math.round(c.pct)} %</b> · ${ktok(c.used)} de ${ktok(c.max)} tokens</p>
+    <p class="note">Es lo que ${esc(agentName())} tiene que releer en cada paso. Cuanto más lleno, más lento y caro es cada mensaje, y al llenarse ${c.auto?'se compacta solo (resume lo anterior y puede perder detalles)':'la conversación no puede seguir'}.
+    ${canCompact?'«Compactar» la resume ahora, conservando lo importante.':''} Una conversación nueva empieza de cero en la misma carpeta.</p>
+    <div class="sec-actions">${canCompact?'<button type="button" id="ctxCompact" class="primary">🗜️ Compactar (/compact)</button>':''}<button type="button" id="ctxNew">🆕 Conversación nueva</button></div>`);
+  const k=$('#ctxCompact'); if(k)k.onclick=async()=>{dlg.close();if(await send('/compact'))toast('Compactando la conversación…')};
+  $('#ctxNew').onclick=()=>{if(!confirm('¿Empezar una conversación nueva en esta pestaña?'))return;dlg.close();api('/api/cmd',{cmd:'new'})};
+}
 // Lo gastado en la conversación abierta (costo si el agente lo informa; si no, tokens)
 function paintConv(){
   const c=status.conv||{}, b=$('#convBtn'); if(!b)return;
@@ -815,7 +847,7 @@ function setStatus(s){
   status={...status,...s};
   applyTabStatus();
   $('#autoBtn').hidden=!status.approve_task;
-  paintConv();
+  paintConv(); paintCtx();
   paintMode(); paintUpdate(); paintBudget();
   if(typeof s.now==='number')clockSkew=s.now-Date.now()/1000;
   paintDot(); updateWorking(); syncWakeLock();
@@ -946,6 +978,11 @@ function renderDiff(d){
 }
 // Resumen de cambios al terminar una tarea: un desplegable por archivo con su diff
 const CH_ICON={added:['🆕','nuevo'],modified:['✏️','modificado'],deleted:['🗑️','borrado']};
+const undone={};
+function markUndone(ref){
+  undone[ref]=true;
+  document.querySelectorAll(`.changes[data-undo="${ref}"] .ch-undo`).forEach(b=>{b.disabled=true;b.textContent='↩️ Cambios deshechos'});
+}
 function renderChanges(ev,live){
   const n=ev.total, c=div('card changes',`<h3>📝 Cambios de esta tarea</h3>
     <div class="ch-sum">${n} archivo${n===1?'':'s'} · <span class="plus">+${ev.add}</span> <span class="minus">−${ev.del}</span></div>`);
@@ -964,11 +1001,27 @@ function renderChanges(ev,live){
   if(n>ev.files.length)notes.push(`y ${n-ev.files.length} archivo${n-ev.files.length===1?'':'s'} más`);
   if(!ev.git)notes.push('Solo los archivos editados con herramientas: la carpeta no es un repositorio git, así que no se ven los cambios hechos con comandos.');
   if(notes.length)c.appendChild(div('note',esc(notes.join(' · '))));
+  const a=div('ch-actions','');
   if(ev.files.length>1){
-    const a=div('ch-actions',''), b=document.createElement('button');
+    const b=document.createElement('button');
     b.textContent='Abrir todos'; b.onclick=()=>{const all=[...c.querySelectorAll('details')],open=!all.every(x=>x.open);all.forEach(x=>x.open=open);b.textContent=open?'Cerrar todos':'Abrir todos'};
-    a.appendChild(b); c.appendChild(a);
+    a.appendChild(b);
   }
+  // Deshacer: devuelve los archivos a como estaban antes de la tarea (si nadie los cambió después)
+  if(ev.undo){
+    c.dataset.undo=ev.undo;
+    const u=document.createElement('button');u.className='ch-undo';
+    u.textContent=undone[ev.undo]?'↩️ Cambios deshechos':`↩️ Deshacer estos cambios`; u.disabled=!!undone[ev.undo];
+    u.onclick=async()=>{
+      const extra=ev.undoable<ev.total?` (${ev.total-ev.undoable} no se pueden: binarios o muy grandes)`:'';
+      if(!confirm(`Se devuelven ${ev.undoable} archivo${ev.undoable===1?'':'s'} a como estaban antes de esta tarea${extra}. Los que hayan cambiado después no se tocan. ¿Deshacer?`))return;
+      u.disabled=true;
+      const j=await api('/api/cmd',{cmd:'undo_changes',arg:ev.undo,tab:ev.tab});
+      if(j.ok){markUndone(ev.undo)}else u.disabled=false;
+    };
+    a.appendChild(u);
+  }
+  if(a.children.length)c.appendChild(a);
   add(c,live);
 }
 // «Lo aprobaste N veces: ¿permitir siempre?» — crea una regla con un toque
@@ -1095,7 +1148,8 @@ function renderIn(ev,live){
   switch(ev.type){
     case 'user':{
       if(ev.qid)document.getElementById('q-'+ev.qid)?.remove();   // salió de la cola: pasa a su lugar real
-      add(div('msg user',thumbsHtml(ev.images)+filesHtml(ev.files)+esc(ev.text)),true);if(live&&ev.tab===activeTab&&!ev.qid)ttsStop();break;}
+      const um=div('msg user',thumbsHtml(ev.images)+filesHtml(ev.files)+esc(ev.text));add(um,true);
+      userActions(um,ev);if(live&&ev.tab===activeTab&&!ev.qid)ttsStop();break;}
     case 'queued':{
       const m=div('msg user queued',thumbsHtml(ev.images)+filesHtml(ev.files)+esc(ev.text)+'<div class="qbar">⏳ En cola · se envía cuando Claude termine <button class="qx" aria-label="Quitar de la cola">✕</button></div>');
       m.id='q-'+ev.qid; m.querySelector('.qx').onclick=()=>api('/api/cmd',{cmd:'queue_remove',arg:ev.qid,tab:ev.tab});
@@ -1114,9 +1168,11 @@ function renderIn(ev,live){
     case 'tool': add(div('tool','› '+esc(ev.text)),live);break;
     case 'daily_summary': add(dailyCard(ev),live);break;
     case 'changes': renderChanges(ev,live);break;
+    case 'changes_undone': markUndone(ev.ref);break;
+    case 'task_end': if(live)alertDone(ev,ev.ok);break;
     case 'info': add(div('info',esc(ev.text)),live);break;
     case 'error': add(div('msg error','💥 '+esc(ev.text)),live);if(live)alertDone(ev,false);break;
-    case 'done': add(div('done',(ev.ok?'✅ Listo':'⚠️ Terminó con error')+(ev.duration?` · ${fmtElapsed(Math.round(ev.duration))}`:'')+(ev.cost?` · US$${ev.cost.toFixed(4)}`:'')+(ev.tokens?` · ${ktok(ev.tokens)} tokens`:'')),live);if(live){notify();alertDone(ev,ev.ok)}break;
+    case 'done': add(div('done',(ev.ok?'✅ Listo':'⚠️ Terminó con error')+(ev.duration?` · ${fmtElapsed(Math.round(ev.duration))}`:'')+(ev.cost?` · US$${ev.cost.toFixed(4)}`:'')+(ev.tokens?` · ${ktok(ev.tokens)} tokens`:'')),live);if(live)notify();break;   // el aviso de «terminó» llega con task_end, con los archivos cambiados
     case 'perm': renderPerm(ev,live);if(live&&!decided[ev.ref])ttsNotice((ev.tool==='ExitPlanMode'?'Claude propone un plan':'Claude necesita tu aprobación')+where(ev)+'.');break;
     case 'question': renderQuestion(ev,live);if(live&&!decided[ev.ref])ttsNotice('Claude tiene una pregunta'+where(ev)+'.');break;
     case 'decided': decided[ev.ref]=ev.label;closeCard(ev.ref,ev.label);closeNotif(ev.ref);break;
@@ -1306,7 +1362,7 @@ function alertDone(ev,ok){
   if(document.visibilityState==='visible'&&document.hasFocus())return;
   const resumen=(lastText[ev.tab||activeTab]||'').replace(/[`*#>]/g,'').replace(/\s+/g,' ').trim().slice(0,140);
   swReg.showNotification((multiTab()&&ev.tab?`[${tabName(ev.tab)}] `:'')+(ok?'✅ Claude terminó':'⚠️ Claude terminó con error'),{
-    body:prefs.detail&&resumen?resumen:`Duró ${fmtElapsed(secs)}. Toca para ver el resultado.`,
+    body:prefs.detail&&resumen?resumen:`Duró ${fmtElapsed(secs)}${ev.files?` · cambió ${ev.files} archivo${ev.files===1?'':'s'}`:''}. Toca para ver el resultado.`,
     tag:'cr-done', renotify:true, icon:'/icon.svg', badge:'/icon.svg', vibrate:[120,80,120],
   }).catch(()=>{});
 }
@@ -1715,6 +1771,7 @@ $('#connRetry').onclick=()=>{resync();toast('Reconectando…')};
 $('#modeBtn').onclick=modeDialog;   // en el celular no hay tooltips
 $('#modelBtn').onclick=()=>modelDialog();
 $('#convBtn').onclick=()=>usageDialog();
+$('#ctxBtn').onclick=ctxDialog;
 $('#autoBtn').onclick=async e=>{e.stopPropagation();const j=await api('/api/cmd',{cmd:'approve_task_off'});if(j.status)setStatus(j.status)};
 showAlertBar(); setupSW();
 lastSeen=Date.now();
@@ -1724,6 +1781,28 @@ startSSE();
 function autosize(){input.style.height='auto';input.style.height=Math.min(input.scrollHeight,window.innerHeight*.4)+'px'}
 input.addEventListener('input',()=>{autosize();paintTemplates();cmdSel=0;paintCommands()});
 input.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!('ontouchstart' in window)){e.preventDefault();send()}});
+// ↑ con el cuadro vacío: trae el último mensaje de la pestaña para corregirlo o reenviarlo
+input.addEventListener('keydown',e=>{
+  if(e.key!=='ArrowUp'||input.value||!$('#cmdList').hidden||e.shiftKey||e.altKey)return;
+  const last=lastPrompt[activeTab]; if(!last)return;
+  e.preventDefault(); input.value=last; autosize(); input.setSelectionRange(last.length,last.length);
+});
+// Repetir o editar el último mensaje de la pestaña (también con ↑ en el cuadro vacío)
+const lastPrompt={};
+function userActions(m,ev){
+  if(!ev.text)return;
+  lastPrompt[ev.tab||activeTab]=ev.text;
+  const box=m.parentNode; if(!box)return;
+  box.querySelectorAll('.uactions').forEach(x=>x.remove());   // solo en el último
+  const a=div('uactions','');
+  const edit=document.createElement('button');edit.type='button';edit.textContent='✏️ Editar';
+  edit.title='Copia el mensaje al cuadro para corregirlo';
+  edit.onclick=()=>{input.value=ev.text;autosize();input.focus();input.setSelectionRange(input.value.length,input.value.length)};
+  const again=document.createElement('button');again.type='button';again.textContent='↻ Repetir';
+  again.title='Vuelve a enviar el mismo mensaje';
+  again.onclick=async()=>{if(await send(ev.text)&&(ev.images||[]).length)toast('Las capturas no se reenvían: adjúntalas de nuevo si las necesitas')};
+  a.append(edit,again); m.after(a);
+}
 async function send(textOverride){
   const fromInput=textOverride===undefined, t=(fromInput?input.value:textOverride).trim();
   if((!t&&!attached.length&&!attachedTexts.length)||sending)return false;
@@ -1817,11 +1896,13 @@ document.addEventListener('drop',e=>{document.body.classList.remove('dropping');
 
 // ---------- comandos «/» de Claude Code (integrados, .claude/commands, skills, MCP) ----------
 let commands=null, cmdCwd=null, cmdLoading=false, cmdError='', cmdSel=0, cmdItems=[], cmdDismissed=null;
+const cmdKey=()=>(status.cwd||'')+'|'+(status.tab||activeTab);
 function cmdQuery(){const m=/^\/(\S*)$/.exec(input.value);return m?m[1].toLowerCase():null}
 async function loadCommands(){
   cmdLoading=true; cmdError='';
   const j=await api('/api/cmd',{cmd:'commands'}); cmdLoading=false;
-  if(j.commands){commands=j.commands;cmdCwd=j.cwd}else{commands=[];cmdCwd=status.cwd;cmdError=j.error||'No se pudo obtener la lista'}
+  // la lista depende de la carpeta y del agente de la pestaña (Claude y Codex tienen comandos distintos)
+  if(j.commands){commands=j.commands;cmdCwd=cmdKey()}else{commands=[];cmdCwd=cmdKey();cmdError=j.error||'No se pudo obtener la lista'}
   paintCommands();
 }
 function paintCommands(){
@@ -1829,10 +1910,10 @@ function paintCommands(){
   const box=$('#cmdList'), q=cmdQuery();
   if(q===null||input.value===cmdDismissed){box.hidden=true;cmdItems=[];return}
   box.hidden=false;
-  if(commands===null||(cmdCwd!==status.cwd&&!cmdLoading)){
+  if(commands===null||(cmdCwd!==cmdKey()&&!cmdLoading)){
     if(!cmdLoading)loadCommands();
-    box.innerHTML='<div class="cmd-note">Cargando los comandos de Claude…</div>';cmdItems=[];return}
-  if(cmdLoading){box.innerHTML='<div class="cmd-note">Cargando los comandos de Claude…</div>';cmdItems=[];return}
+    box.innerHTML=`<div class="cmd-note">Cargando los comandos de ${esc(agentName())}…</div>`;cmdItems=[];return}
+  if(cmdLoading){box.innerHTML=`<div class="cmd-note">Cargando los comandos de ${esc(agentName())}…</div>`;cmdItems=[];return}
   const low=c=>c.name.toLowerCase();
   cmdItems=[...commands.filter(c=>low(c).startsWith(q)),
             ...commands.filter(c=>!low(c).startsWith(q)&&(low(c).includes(q)||c.description.toLowerCase().includes(q)))].slice(0,60);

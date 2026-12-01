@@ -128,13 +128,41 @@ def write_images(images: list[dict[str, Any]]) -> tuple[str | None, list[dict[st
     return folder, items
 
 
+# Comandos «/» que Mando implementa sobre el protocolo de Codex (el CLI los tiene en su interfaz)
+BUILTIN_COMMANDS = [
+    {"name": "review", "hint": "[rama | commit | instrucciones]",
+     "description": "Revisión de código: sin nada, los cambios sin commit; con una rama, contra esa rama; con un commit, ese commit"},
+    {"name": "compact", "hint": "", "description": "Resume la conversación para liberar espacio de contexto"},
+    {"name": "init", "hint": "", "description": "Crea un AGENTS.md con las instrucciones del proyecto para Codex"},
+]
+INIT_PROMPT = (
+    "Genera un archivo AGENTS.md en la raíz de este repositorio con las instrucciones que un agente necesita para "
+    "trabajar aquí: estructura del proyecto, cómo instalar, compilar, ejecutar y probar, convenciones de código y "
+    "de commits, y cualquier precaución importante. Revisa el código antes de escribirlo y sé conciso. Si ya existe "
+    "un AGENTS.md, mejóralo en vez de reemplazarlo.")
+SHA_RE = re.compile(r"[0-9a-f]{7,40}")
+BRANCH_RE = re.compile(r"[A-Za-z0-9._/-]{1,100}")
+
+
+def review_target(arg: str) -> dict[str, Any]:
+    """/review [rama | commit | instrucciones] → target de review/start."""
+    arg = arg.strip()
+    if not arg:
+        return {"type": "uncommittedChanges"}
+    if SHA_RE.fullmatch(arg):
+        return {"type": "commit", "sha": arg}
+    if BRANCH_RE.fullmatch(arg):
+        return {"type": "baseBranch", "branch": arg}
+    return {"type": "custom", "instructions": arg[:5000]}
+
+
 class CodexEngine(Engine):
     name = "codex"
     label = "Codex"
     capabilities = {
         "modes": list(MODES),
         "plan": False,       # no hay tarjeta de plan: «Solo planificar» = sin permiso de escritura
-        "commands": False,
+        "commands": True,    # /review, /compact, /init y las skills de Codex
         "images": True,      # se le pasan como archivos locales (localImage)
         "cost": False,       # solo tokens
         "resume": True,      # «Retomar conversación» lista los threads de Codex de la carpeta
@@ -174,6 +202,8 @@ class CodexEngine(Engine):
         self.usage: dict[str, Any] = {}
         self.stream_item: str | None = None
         self.commands_seen: dict[str, str] = {}
+        self.skills: dict[str, str] = {}
+        self.context: tuple[int, int] | None = None   # (usados, ventana) según thread/tokenUsage/updated   # nombre → ruta del SKILL.md (para invocarla con «$nombre»)
         self.changes_seen: dict[str, list[dict[str, Any]]] = {}
         self.dirty = False   # cambió el modo: al próximo turno se reabre con la política nueva
         self.last_error = ""
@@ -224,6 +254,29 @@ class CodexEngine(Engine):
                 if DISCOVERED["models"] is None:
                     await self._discover_models()
         return self.model_list()
+
+    async def commands(self) -> list[dict[str, str]]:
+        """/review, /compact, /init y las skills que Codex encuentra para esta carpeta (se invocan con $nombre)."""
+        items = [dict(c) for c in BUILTIN_COMMANDS]
+        try:
+            await self._start()
+            res = await self._call("skills/list", {"cwds": [self.host.cwd], "forceReload": False}, timeout=15)
+        except Exception as e:  # noqa: BLE001 — versiones sin skills/list: solo los integrados
+            log.info("Codex no informó sus skills (%s)", e)
+            res = None
+        self.skills = {}
+        names = {c["name"] for c in items}
+        for entry in (res or {}).get("data") or []:
+            for sk in (entry or {}).get("skills") or []:
+                name = str((sk or {}).get("name") or "").strip()
+                if not name or sk.get("enabled") is False or name in names or not BRANCH_RE.fullmatch(name):
+                    continue
+                names.add(name)
+                self.skills[name] = str(sk.get("path") or "")
+                ui = sk.get("interface") or {}
+                desc = str(ui.get("shortDescription") or sk.get("description") or "").strip()
+                items.append({"name": name, "hint": "", "description": f"Skill · {desc}"[:200]})
+        return sorted(items, key=lambda c: c["name"].lower())
 
     async def sessions(self) -> list[dict[str, Any]]:
         """Threads de Codex de esta carpeta, del más reciente al más antiguo."""
@@ -351,15 +404,21 @@ class CodexEngine(Engine):
 
     async def run(self, prompt: str, images: list[dict[str, Any]] | None = None) -> None:
         await self._open_thread()
-        self.usage, self.last_error, self.stream_item = {}, "", None
+        self.usage, self.last_error, self.stream_item, self.context = {}, "", None, None
         self.turn_done = asyncio.get_running_loop().create_future()
-        folder, image_items = write_images(images or [])
-        params: dict[str, Any] = {"threadId": self.thread_id,
-                                  "input": [*image_items, {"type": "text", "text": prompt}]}
-        if self.host.model and self.host.model != "default":
-            params["model"] = self.host.model
+        method, extra, prompt = self._command(prompt)
+        folder, image_items = write_images(images or []) if method == "turn/start" else (None, [])
+        if method == "turn/start":
+            params: dict[str, Any] = {"threadId": self.thread_id,
+                                      "input": [*image_items, *extra, {"type": "text", "text": prompt}]}
+            if self.host.model and self.host.model != "default":
+                params["model"] = self.host.model
+        else:
+            params = {"threadId": self.thread_id, **extra}
         try:
-            res = await self._call("turn/start", params)
+            res = await self._call(method, params)
+            if method == "thread/compact/start":
+                await self._wait_compaction()
             self.turn_id = ((res or {}).get("turn") or {}).get("id") or self.turn_id
             try:
                 turn = await self.turn_done
@@ -372,7 +431,11 @@ class CodexEngine(Engine):
             self.host.stream_stop()
             self.stream_item = None
         status = str(turn.get("status") or "completed")
+        if method == "thread/compact/start" and status == "completed":
+            self.host.final_text("🗜️ Conversación compactada.", None)
         error = (turn.get("error") or {}).get("message") or self.last_error
+        if self.context:
+            self.host.context_usage(*self.context, auto_compact=True)
         u = self.usage
         self.host.turn_result(TurnResult(
             is_error=status == "failed", session_id=self.thread_id, cost=None,
@@ -381,6 +444,34 @@ class CodexEngine(Engine):
             model=self.host.model or "codex"))
         if status == "failed" and error:
             raise CodexError(error)
+
+    def _command(self, prompt: str) -> tuple[str, list | dict, str]:
+        """«/review…», «/compact», «/init» o «/skill …» → (método, parámetros o ítems extra, texto)."""
+        text = prompt.strip()
+        if not text.startswith("/"):
+            return "turn/start", [], prompt
+        name, _, arg = text[1:].partition(" ")
+        if name == "review":
+            self.host.tool_used("Review", {"target": arg.strip() or "cambios sin commit"})
+            return "review/start", {"delivery": "inline", "target": review_target(arg)}, prompt
+        if name == "compact":
+            return "thread/compact/start", {}, prompt
+        if name == "init":
+            return "turn/start", [], INIT_PROMPT + (f"\n\n{arg.strip()}" if arg.strip() else "")
+        if name in self.skills:   # Codex invoca una skill con «$nombre» al inicio del texto
+            item = [{"type": "skill", "name": name, "path": self.skills[name]}] if self.skills[name] else []
+            return "turn/start", item, f"${name} {arg}".strip()
+        return "turn/start", [], prompt
+
+    async def _wait_compaction(self) -> None:
+        """thread/compact/start responde al tiro; el avance llega como un turno normal. Si en unos segundos
+        no empezó ninguno, se da por terminado (versiones que compactan sin turno)."""
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + 10
+        while self.turn_id is None and loop.time() < deadline and not self.turn_done.done():
+            await asyncio.sleep(0.1)
+        if self.turn_id is None and not self.turn_done.done():
+            self.turn_done.set_result({"status": "completed"})
 
     # -- notificaciones -------------------------------------------------------
     def _on_notification(self, method: str, p: dict[str, Any]) -> None:
@@ -401,6 +492,10 @@ class CodexEngine(Engine):
         elif method == "thread/tokenUsage/updated":
             tu = p.get("tokenUsage") or {}
             self.usage = tu.get("last") or tu.get("total") or self.usage
+            window = tu.get("modelContextWindow") or p.get("modelContextWindow")
+            last = tu.get("last") or {}
+            if window and last:   # lo que ocupó la última petición, respecto de la ventana del modelo
+                self.context = (int(last.get("inputTokens") or 0) + int(last.get("outputTokens") or 0), int(window))
         elif method == "turn/completed":
             turn = p.get("turn") or {}
             if self.turn_done and not self.turn_done.done():
