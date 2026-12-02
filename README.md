@@ -29,7 +29,7 @@ Si tienes una suscripción compatible y no usas un gateway, el Remote Control of
 - **Voice input** transcribed on your own PC (Whisper), optional spoken replies, prompt templates, `/` command autocomplete, Jira links and screenshot attachments.
 - Python standard library plus `claude-agent-sdk`; works with the Claude API or a corporate AI gateway and any MCP servers you have configured.
 
-Quick start: `pip install -r requirements.txt`, then `python server.py` and scan the QR code. Read the security notice below and [SECURITY.md](SECURITY.md) before using it on a shared or corporate network.
+Quick start: `git clone https://github.com/cesar-villalobos/mando.git && cd mando && ./install.sh` (Windows: `.\install.ps1`). The installer sets up a virtual environment, walks you through the configuration and shows a QR code to open Mando on your phone. Read the security notice below and [SECURITY.md](SECURITY.md) before using it on a shared or corporate network.
 
 This is an independent, unofficial project, not affiliated with or endorsed by Anthropic. Contributions and issues in English are welcome.
 </details>
@@ -419,7 +419,21 @@ Para usarlo fuera de casa, usa una Raspberry Pi (o un PC) como puente de Tailsca
 | `instalar.py` | Configuración guiada (`--configurar`): `.env`, voz, arranque automático y QR |
 | `app.py` | Arranque, banner con QR y opciones de línea de comandos |
 
-La interfaz está en `ui.html` (una sola página, sin dependencias) y `sw.js` (notificaciones). La instalación en un paso, en `install.sh` (macOS/Linux) e `install.ps1` (Windows).
+Archivos de la raíz del repositorio:
+
+| Archivo | Qué hace |
+|---|---|
+| `install.sh` | Instalación en un paso en **macOS y Linux**: busca Python 3.10 o más nuevo, crea el entorno `.venv`, instala `requirements.txt` y abre la configuración guiada (`server.py --configurar`). Se vuelve a correr para actualizar, sin perder tu configuración. Las opciones que recibe (`--si`, `--carpeta`, `--puerto`, `--sin-inicio`, `--voz`) pasan a la configuración guiada. |
+| `install.ps1` | Lo mismo para **Windows** (PowerShell): usa el lanzador `py -3` o `python`, crea `.venv\` e instala las dependencias. Si PowerShell bloquea los scripts: `powershell -ExecutionPolicy Bypass -File .\install.ps1`. |
+| `server.py` | Punto de entrada: inicia el servidor y tiene las opciones de línea de comandos (`--configurar`, `--mostrar-acceso`, `--instalar-inicio`…). |
+| `ui.html` | La interfaz: una sola página, sin dependencias. |
+| `sw.js` | Service worker: notificaciones y avisos con la app cerrada. |
+| `manifest.webmanifest`, `icon.svg` | Para instalar Mando como app en el teléfono. |
+| `gen-certs.sh` | Genera la CA local y el certificado para HTTPS. |
+| `.env.example` | Plantilla de la configuración; la configuración guiada crea tu `.env` a partir de ella. |
+| `requirements.txt`, `requirements-voz.txt`, `requirements-dev.txt` | Dependencias: las básicas, el dictado con Whisper y las de desarrollo. |
+| `scripts/pruebas.py` | Corre todas las pruebas en paralelo. |
+| `vpn/`, `docs/` | Puente de Tailscale y guías para entrar por VPN. |
 
 ## Pruebas
 El proyecto tiene pruebas automáticas que usan un **Claude Code simulado** (`tests/fake_claude.py`), así que no necesitan Claude Code, el gateway ni conexión:
