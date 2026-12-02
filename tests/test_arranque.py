@@ -71,6 +71,21 @@ def test_mostrar_acceso(tmp_path):
     assert r.returncode == 0 and f"?token={TOKEN}" in r.stdout and f"Token: {TOKEN}" in r.stdout
 
 
+def test_token_nuevo_es_el_mismo_en_el_qr_y_el_servidor(tmp_path):
+    """Instalación nueva sin ACCESS_TOKEN: el token se guarda al generarse, así el QR de --mostrar-acceso
+    (que corre junto al inicio automático) coincide con el del servidor."""
+    def token(*args):
+        r = cli(tmp_path, *args, ACCESS_TOKEN="")
+        assert r.returncode == 0, r.stderr
+        return r.stdout.split("Token: ")[1].split()[0]
+
+    first = token("--mostrar-acceso")
+    assert token("--mostrar-acceso") == first
+    assert (tmp_path / "state.json").stat().st_mode & 0o777 == 0o600
+    r = run_python(tmp_path, f"from mando.state import ACCESS_TOKEN; assert ACCESS_TOKEN == {first!r}", ACCESS_TOKEN="")
+    assert r.returncode == 0, r.stderr
+
+
 def test_sin_terminal_el_registro_no_tiene_el_token(make_server):
     s = make_server()
     s.login()

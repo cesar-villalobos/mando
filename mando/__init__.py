@@ -3,4 +3,4 @@
 Antes se llamaba «Claude Remoto»: al leer la configuración se migran los archivos de datos (ver migrate.py).
 """
 
-__version__ = "1.4.1"   # se actualiza en cada versión (scripts/publicar.py lo comprueba)
+__version__ = "1.4.2"   # se actualiza en cada versión (scripts/publicar.py lo comprueba)
