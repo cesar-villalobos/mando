@@ -222,4 +222,5 @@ class Tracker:
                "del": sum(f["del"] for f in files), "git": bool(self.root)}
         if restore:
             out.update(undo=_save_checkpoint(self.cwd, restore), undoable=len(restore))
+        out["cid"] = out.get("undo") or secrets.token_hex(6)   # para marcar «deshecho» o «commit» en todos los dispositivos
         return out

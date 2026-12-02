@@ -288,6 +288,7 @@
   #cmdList .cmd{display:block;width:100%;text-align:left;padding:7px 12px;border:0;background:none;color:var(--text);font:inherit;cursor:pointer}
   #cmdList .cmd.sel{background:color-mix(in srgb,var(--accent) 16%,transparent)}
   #cmdList .cmd b{font-family:ui-monospace,Menlo,monospace;font-weight:600}
+  #cmdList .cmd.file small{display:inline;margin-left:6px}
   #cmdList .cmd .hint{color:var(--muted);font-family:ui-monospace,Menlo,monospace;font-size:12px}
   #cmdList .cmd small{display:block;color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   #cmdList .cmd-note{padding:8px 12px;color:var(--muted);font-size:13px}
@@ -1007,7 +1008,35 @@ function renderDiff(d){
 }
 // Resumen de cambios al terminar una tarea: un desplegable por archivo con su diff
 const CH_ICON={added:['🆕','nuevo'],modified:['✏️','modificado'],deleted:['🗑️','borrado']};
-const undone={};
+const undone={}, committed={};
+function markCommitted(ref,sha){
+  committed[ref]=sha;
+  document.querySelectorAll(`.changes[data-cid="${ref}"] .ch-commit`).forEach(b=>{b.disabled=true;b.textContent=`✔️ Commit ${sha}`});
+}
+async function commitDialog(ev,btn){
+  const g=await api('/api/cmd',{cmd:'git_info',tab:ev.tab}); if(!g.repo){toast('La carpeta no es un repositorio git');return}
+  const task=(tasksOf[ev.tab||activeTab]||[]).at(-1);
+  const subject=((task&&task.text)||'Cambios hechos con Mando').replace(/\s+/g,' ').trim().slice(0,72);
+  const body=ev.files.map(f=>`- ${f.path}${f.add||f.del?` (+${f.add} −${f.del})`:''}`).join('\n');
+  const onDefault=g.default&&g.branch===g.default;
+  const slug=subject.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,40)||'cambios';
+  showDialog(`<h3>✔️ Hacer commit</h3>
+    <p class="note">Solo los ${ev.total} archivo${ev.total===1?'':'s'} de esta tarea, en la rama <b>${esc(g.branch)}</b>. Lo demás que tengas sin commit no se toca.</p>
+    <form class="tpl-form" id="cmForm"><label for="cmMsg">Mensaje</label><textarea id="cmMsg" rows="5" maxlength="5000">${esc(subject+'\n\n'+body)}</textarea>
+      ${g.remote?`<div class="tts-row"><label for="cmPush">Subir a GitHub (push)</label><input type="checkbox" id="cmPush"></div>`:''}
+      ${g.remote&&g.gh?`<div class="tts-row"><label for="cmPr">Abrir un pull request</label><input type="checkbox" id="cmPr"></div>
+        <div id="cmBranchRow" hidden><label for="cmBranch">Rama nueva para el PR${onDefault?` (estás en ${esc(g.branch)})`:''}</label><input id="cmBranch" maxlength="100" value="${onDefault?'mando/'+slug:''}" placeholder="dejar vacío para usar ${esc(g.branch)}"></div>`:''}
+      <p class="note warn" id="cmErr"></p>
+      <div class="sec-actions"><button type="submit">✔️ Hacer commit</button></div></form>`);
+  const pr=$('#cmPr'), push=$('#cmPush');
+  if(pr)pr.onchange=()=>{$('#cmBranchRow').hidden=!pr.checked;if(pr.checked&&push)push.checked=true};
+  $('#cmForm').onsubmit=async e=>{e.preventDefault();
+    const sub=$('#cmForm button[type=submit]');sub.disabled=true;sub.textContent='Haciendo el commit…';$('#cmErr').textContent='';
+    const r=await api('/api/cmd',{cmd:'git_commit',tab:ev.tab,ref:ev.cid,paths:ev.files.map(f=>f.path),message:$('#cmMsg').value,
+      push:!!(push&&push.checked)||!!(pr&&pr.checked),pr:!!(pr&&pr.checked),branch:pr&&pr.checked?$('#cmBranch').value.trim():''});
+    if(r.ok){dlg.close();markCommitted(ev.cid,r.sha);toast(`Commit ${r.sha} hecho`+(r.pr_url?' y PR abierto':r.pushed?' y subido':''))}
+    else{$('#cmErr').textContent=r.error||'No se pudo hacer el commit';sub.disabled=false;sub.textContent='✔️ Hacer commit'}};
+}
 function markUndone(ref){
   undone[ref]=true;
   document.querySelectorAll(`.changes[data-undo="${ref}"] .ch-undo`).forEach(b=>{b.disabled=true;b.textContent='↩️ Cambios deshechos'});
@@ -1049,6 +1078,14 @@ function renderChanges(ev,live){
       if(j.ok){markUndone(ev.undo)}else u.disabled=false;
     };
     a.appendChild(u);
+  }
+  // Commit (y push/PR) de estos archivos, en un repo git
+  if(ev.git&&ev.cid){
+    c.dataset.cid=ev.cid;
+    const k=document.createElement('button');k.className='ch-commit';
+    k.textContent=committed[ev.cid]?`✔️ Commit ${committed[ev.cid]}`:"✔️ Hacer commit"; k.disabled=!!committed[ev.cid];
+    k.onclick=()=>commitDialog(ev,k);
+    a.appendChild(k);
   }
   if(a.children.length)c.appendChild(a);
   add(c,live);
@@ -1198,6 +1235,7 @@ function renderIn(ev,live){
     case 'daily_summary': add(dailyCard(ev),live);break;
     case 'changes': taskEnd(ev,{files:ev.total});renderChanges(ev,live);break;
     case 'changes_undone': markUndone(ev.ref);break;
+    case 'changes_committed': markCommitted(ev.ref,ev.sha);break;
     case 'task_end': if(live)alertDone(ev,ev.ok);break;
     case 'info': add(div('info',esc(ev.text)),live);break;
     case 'error': taskEnd(ev,{ok:false,duration:ev.duration});add(div('msg error','💥 '+esc(ev.text)),live);break;   // el aviso llega con task_end
@@ -1981,7 +2019,41 @@ async function loadCommands(){
   if(j.commands){commands=j.commands;cmdCwd=cmdKey()}else{commands=[];cmdCwd=cmdKey();cmdError=j.error||'No se pudo obtener la lista'}
   paintCommands();
 }
+// ---------- @archivos: autocompletado con los archivos de la carpeta de la pestaña ----------
+let cmdPick=null, mentionTimer=null, mentionSeq=0;
+const mentionCache={};
+function mentionQuery(){
+  const pos=input.selectionStart??input.value.length, before=input.value.slice(0,pos);
+  const m=/(^|\s)@([^\s@]*)$/.exec(before);
+  return m?{q:m[2],start:pos-m[2].length-1,end:pos}:null;
+}
+function paintMentions(mq){
+  const box=$('#cmdList'), key=(status.cwd||'')+'|'+mq.q.toLowerCase(), hit=mentionCache[key];
+  box.hidden=false;
+  if(!hit){
+    box.innerHTML='<div class="cmd-note">Buscando archivos…</div>';cmdItems=[];
+    clearTimeout(mentionTimer);const seq=++mentionSeq;
+    mentionTimer=setTimeout(async()=>{const j=await api('/api/cmd',{cmd:'files',arg:mq.q});
+      mentionCache[key]=j.files||[];if(seq===mentionSeq)paintCommands()},120);
+    return;
+  }
+  cmdItems=hit.map(path=>({name:path}));
+  if(!cmdItems.length){box.innerHTML=`<div class="cmd-note">Ningún archivo coincide con «${esc(mq.q)}»</div>`;return}
+  cmdSel=Math.min(cmdSel,cmdItems.length-1);box.innerHTML='';
+  cmdPick=c=>{const cur=mentionQuery()||mq;
+    input.value=input.value.slice(0,cur.start)+'@'+c.name+' '+input.value.slice(cur.end);
+    const at=cur.start+c.name.length+2; autosize(); cmdItems=[]; box.hidden=true; input.focus(); input.setSelectionRange(at,at)};
+  cmdItems.forEach((c,i)=>{const b=document.createElement('button');b.type='button';b.className='cmd file'+(i===cmdSel?' sel':'');
+    b.setAttribute('role','option');b.setAttribute('aria-selected',i===cmdSel);
+    const slash=c.name.lastIndexOf('/');
+    b.innerHTML=`<b>${esc(c.name.slice(slash+1))}</b>${slash>0?`<small>${esc(c.name.slice(0,slash))}/</small>`:''}`;
+    b.onmousedown=e=>e.preventDefault();b.onclick=()=>cmdPick(c);box.appendChild(b)});
+  box.querySelector('.sel')?.scrollIntoView({block:'nearest'});
+}
 function paintCommands(){
+  const mq=mentionQuery();
+  if(mq&&input.value!==cmdDismissed)return paintMentions(mq);
+  cmdPick=pickCommand;
   if(!caps().commands){$('#cmdList').hidden=true;cmdItems=[];return}
   const box=$('#cmdList'), q=cmdQuery();
   if(q===null||input.value===cmdDismissed){box.hidden=true;cmdItems=[];return}
@@ -2014,7 +2086,7 @@ input.addEventListener('keydown',e=>{   // en captura: antes que «Enter envía�
   if(!cmdItems.length)return;
   if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();
     cmdSel=(cmdSel+(e.key==='ArrowDown'?1:cmdItems.length-1))%cmdItems.length;paintCommands()}
-  else if(e.key==='Tab'||(e.key==='Enter'&&!e.shiftKey)){e.preventDefault();e.stopImmediatePropagation();pickCommand(cmdItems[cmdSel])}
+  else if(e.key==='Tab'||(e.key==='Enter'&&!e.shiftKey)){e.preventDefault();e.stopImmediatePropagation();(cmdPick||pickCommand)(cmdItems[cmdSel])}
 },true);
 
 // ---------- exportar la conversación a Markdown ----------
@@ -2497,6 +2569,7 @@ const HELP=[
  ['inicio','🚀 Primeros pasos',`<ol>
   <li><b>Escribe una tarea</b> en el cuadro de abajo (o dicta con 🎤) y envíala con ➤. Claude trabaja en la carpeta que ves arriba (📁).</li>
   <li>Cuando necesita permiso, aparece una <b>tarjeta</b>: ✅ Aprobar, ❌ Rechazar o ♾️ Siempre (crea una regla para no volver a preguntar). Si pide muchas seguidas, «⏩ Aprobar todo lo de esta tarea».</li>
+  <li>Escribe <b>@</b> para mencionar un archivo de la carpeta: aparece una lista para elegirlo sin escribir la ruta.</li>
   <li>Puedes escribir mientras trabaja: el mensaje queda <b>en cola</b> y se envía al terminar. Para detener, ⏹️ junto al cuadro o Esc.</li>
   <li>Al terminar verás el <b>resumen de cambios</b> con el diff de cada archivo, y puedes deshacerlos.</li>
   <li>Instala Mando como app (menú del navegador → «Agregar a la pantalla de inicio») y activa los avisos en ☰ → 🔔 Alertas.</li></ol>`],
@@ -2507,7 +2580,7 @@ const HELP=[
  ['aprobaciones','🛂 Aprobaciones y reglas',`<ul><li><b>♾️ Siempre</b> crea una regla para ese tipo de acción; las ves y editas en ☰ → ⚖️ Reglas. También puedes crear reglas de <b>bloqueo</b>, que se aplican siempre.</li>
   <li><b>⏩ Aprobar todo lo de esta tarea</b> aprueba esa y lo que pida hasta que termine; abajo verás «⏩ Aprobando todo» para volver a preguntar.</li>
   <li>Las preguntas de selección se responden tocando una opción. Si una tarjeta se cierra sola, dice por qué.</li>
-  <li>En el escritorio: <b>A</b> aprueba y <b>R</b> rechaza la primera tarjeta pendiente.</li></ul>`],
+  <li>En el escritorio: <b>A</b> aprueba y <b>R</b> rechaza la primera tarjeta pendiente (con el cursor fuera del cuadro de texto); <b>Alt + A</b> y <b>Alt + R</b> funcionan siempre, aunque estés escribiendo.</li></ul>`],
  ['modos','🧠 Modos y modelos',`<ul><li><b>🛡️ Preguntar</b>: pide permiso para cambiar archivos o ejecutar. <b>✏️ Aceptar ediciones</b>: edita sin preguntar, pero pregunta antes de ejecutar comandos. <b>📋 Solo planificar</b>: investiga y propone un plan sin cambiar nada; al aprobarlo, empieza.</li>
   <li><b>🧠 Modelo</b> elige el modelo de esa pestaña; «Predeterminado» usa el de tu configuración.</li></ul>`],
  ['plantillas','📝 Plantillas',`<p>Los botones sobre el cuadro de texto son tareas que repites. Adminístralas con ⚙️ (al final de la barra) o ☰ → ⚡ Plantillas.</p>
@@ -2516,7 +2589,8 @@ const HELP=[
  ['voz','🎤 Voz',`<ul><li><b>Dictar</b>: toca 🎤, habla y vuelve a tocar para terminar. Se transcribe con Whisper en tu PC (el audio no sale de tu red) o, si lo eliges, con el reconocimiento del navegador (Google o Apple).</li>
   <li><b>Escuchar las respuestas</b>: actívalo en ☰ → 🎤 Voz, con la voz y velocidad que prefieras (voces del dispositivo). El botón 🔊 de arriba lo silencia.</li></ul>`],
  ['cambios','📝 Cambios y deshacer',`<ul><li>Cada tarjeta de edición muestra el <b>diff</b>; con ⤢ lo ves a pantalla completa, con tamaño de letra y ajuste de líneas.</li>
-  <li>Al terminar, el <b>resumen de cambios</b> lista los archivos tocados. «↩️ Deshacer estos cambios» los devuelve a como estaban antes de la tarea, sin tocar los que hayas cambiado después (una vez por tarea, mientras el servidor siga encendido).</li></ul>`],
+  <li>Al terminar, el <b>resumen de cambios</b> lista los archivos tocados. «↩️ Deshacer estos cambios» los devuelve a como estaban antes de la tarea, sin tocar los que hayas cambiado después (una vez por tarea, mientras el servidor siga encendido).</li>
+  <li>En un repositorio git, «✔️ Hacer commit» commitea <b>solo los archivos de esa tarea</b> con un mensaje que puedes editar, y opcionalmente los sube (push) y abre un pull request (si el PC tiene <code>gh</code>), en una rama nueva si estás en la principal.</li></ul>`],
  ['costo','💲 Costo, uso y contexto',`<ul><li>La barra de la pestaña muestra lo gastado en la conversación (💲) y cuánto del <b>contexto</b> ocupa (📚). Toca 📚 para compactarla (/compact) o empezar de nuevo.</li>
   <li>☰ → 💲 Uso: gasto por día y por pestaña, <b>límite mensual</b> y aviso si una tarea cuesta más de un monto.</li>
   <li>El costo es la estimación de Claude Code con precios públicos; con un gateway puede ser distinto.</li></ul>`],
@@ -2551,9 +2625,9 @@ function helpDialog(open){
 // ---------- atajos de teclado (escritorio) ----------
 const SHORTCUTS=[
   ['Alt + 1…6','Ir a la pestaña 1…6'],['Alt + T','Nueva pestaña'],['Ctrl/⌘ + K','Abrir o cerrar el menú'],
-  ['Ctrl/⌘ + F','Buscar en la conversación'],['/','Ir al cuadro de texto'],['A','Aprobar la primera tarjeta pendiente'],
-  ['R','Rechazar la primera tarjeta pendiente'],['Esc','Detener la tarea (o cerrar lo que esté abierto)'],
-  ['↑','Con el cuadro vacío: traer tu último mensaje'],['Enter / Shift + Enter','Enviar / salto de línea'],['?','Ver esta ayuda'],
+  ['Ctrl/⌘ + F','Buscar en la conversación'],['/','Ir al cuadro de texto'],['A  (o Alt + A)','Aprobar la primera tarjeta pendiente (Alt + A también mientras escribes)'],
+  ['R  (o Alt + R)','Rechazar la primera tarjeta pendiente (Alt + R también mientras escribes)'],['Esc','Detener la tarea (o cerrar lo que esté abierto)'],
+  ['↑','Con el cuadro vacío: traer tu último mensaje'],['@ / «/»','En el cuadro: mencionar un archivo / ver los comandos'],['Enter / Shift + Enter','Enviar / salto de línea'],['?','Ver esta ayuda'],
 ];
 const typing=()=>{const a=document.activeElement;return !!a&&(a.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))};
 document.addEventListener('keydown',e=>{
@@ -2564,19 +2638,24 @@ document.addEventListener('keydown',e=>{
     const n=/^Digit([1-9])$/.exec(e.code);
     if(n){const t=tabsInfo[+n[1]-1];if(t){e.preventDefault();showTab(t.id)}return}
     if(e.code==='KeyT'){e.preventDefault();newTabDialog();return}
+    if(e.code==='KeyA'||e.code==='KeyR'){e.preventDefault();decideFirst(e.code==='KeyA');return}   // también escribiendo
   }
   if((e.ctrlKey||e.metaKey)&&!e.altKey&&e.key.toLowerCase()==='k'){e.preventDefault();setMenu(!$('#menu').classList.contains('open'));return}
   if(e.ctrlKey||e.metaKey||e.altKey||typing()||dialogOpen)return;
   if(e.key==='/'){e.preventDefault();input.focus();return}
   if(e.key==='?'){e.preventDefault();helpDialog('atajos');return}
-  const k=e.key.toLowerCase();
-  if(k==='a'||k==='r'){
-    const card=[...log.querySelectorAll('.card:not(.closed)')].find(c=>c.querySelector(k==='a'?'.yes':'.no'));
-    if(!card)return;
-    e.preventDefault(); card.scrollIntoView({block:'center'});
-    card.querySelector(k==='a'?'.yes':'.no').click();
+  // A / R sin modificadores, en minúscula o mayúscula (e.code: no depende de Bloq Mayús ni del teclado)
+  if(!e.shiftKey&&(e.code==='KeyA'||e.code==='KeyR')||e.key==='A'||e.key==='R'){
+    if(decideFirst(e.code==='KeyA'||e.key==='A',true))e.preventDefault();
   }
 });
+// Aprueba o rechaza la primera tarjeta pendiente de la pestaña; false si no hay ninguna
+function decideFirst(yes,quiet){
+  const sel=yes?'.yes':'.no';
+  const card=[...log.querySelectorAll('.card:not(.closed)')].find(c=>c.querySelector(sel+':not(:disabled)'));
+  if(!card){if(!quiet)toast('No hay tarjetas pendientes en esta pestaña');return false}
+  card.scrollIntoView({block:'center'}); card.querySelector(sel).click(); return true;
+}
 // Tema por dispositivo: auto (sigue al sistema), claro u oscuro
 const THEMES={auto:'🌓 Automático',light:'☀️ Claro',dark:'🌙 Oscuro'};
 function themePref(){try{const t=localStorage.getItem('cr_theme');return t==='light'||t==='dark'?t:'auto'}catch(_){return 'auto'}}

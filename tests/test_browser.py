@@ -1627,6 +1627,65 @@ def test_ayuda_y_atajos(browser, make_server):
     pg.keyboard.press("Enter")
     pg.wait_for_selector(".card:not(.closed) .yes", timeout=8000)
     pg.evaluate("document.activeElement.blur()")
-    pg.keyboard.press("a")                                                  # aprueba la tarjeta pendiente
+    pg.keyboard.press("a")                                                  # aprueba la tarjeta pendiente (minúscula)
     pg.wait_for_selector(".card.closed:has-text('Aprobado')")
+    ctx.close()
+
+
+def test_aprobar_con_teclado_tambien_escribiendo(browser, make_server):
+    s = make_server("varios")                                               # dos aprobaciones a la vez
+    ctx = new_context(browser, s, viewport={"width": 1280, "height": 800})
+    pg = ctx.new_page()
+    pg.goto(f"{s.base}/?token={TOKEN}")
+    pg.wait_for_selector("#input")
+    pg.fill("#input", "revisa todo")
+    pg.keyboard.press("Enter")
+    pg.wait_for_function("document.querySelectorAll('.card:not(.closed)').length===2", timeout=8000)
+    # con el cursor en el cuadro: «a» se escribe y Alt+A aprueba
+    pg.focus("#input")
+    pg.keyboard.press("a")
+    assert pg.input_value("#input") == "a" and pg.locator(".card:not(.closed)").count() == 2
+    pg.keyboard.press("Alt+a")
+    pg.wait_for_function("document.querySelectorAll('.card.closed').length===1")
+    assert pg.input_value("#input") == "a"                                  # Alt+A no escribe nada
+    # fuera del cuadro: la R mayúscula (Shift o Bloq Mayús) también sirve
+    pg.evaluate("document.activeElement.blur()")
+    pg.keyboard.press("Shift+R")
+    pg.wait_for_selector(".card.closed:has-text('Rechazado')")
+    ctx.close()
+
+
+def test_mencionar_archivos_y_hacer_commit(browser, make_server, tmp_path):
+    import subprocess
+    from test_cambios import project
+    w = project(tmp_path)
+    for k, v in (("user.name", "Prueba"), ("user.email", "t@t")):
+        subprocess.run(["git", "-C", str(w), "config", k, v], check=True)
+    s = make_server("cambios", CLAUDE_WORKDIR=str(w), ALLOWED_ROOTS=str(w))
+    ctx = new_context(browser, s)
+    page = ctx.new_page()
+    page.goto(f"{s.base}/?token={TOKEN}")
+    page.wait_for_selector("#input")
+    # @ abre la lista de archivos de la carpeta
+    page.fill("#input", "revisa @conf")
+    page.wait_for_selector("#cmdList .cmd.file:has-text('conf.ini')")
+    page.keyboard.press("Enter")                                            # elige, no envía
+    assert page.input_value("#input") == "revisa @conf.ini "
+    page.keyboard.type("y arregla f")
+    page.keyboard.press("Enter")
+    page.wait_for_selector(".msg.user:has-text('revisa @conf.ini y arregla f')")
+    for i in range(1, 4):
+        page.click(".card:not(.closed) .yes")
+        page.wait_for_function(f"document.querySelectorAll('.card.closed').length>={i}")
+    page.wait_for_selector(".changes .ch-commit")
+    page.wait_for_function("!status.busy", timeout=10000)
+    page.click(".changes .ch-commit")
+    page.wait_for_selector("#cmMsg")
+    msg = page.input_value("#cmMsg")
+    assert msg.startswith("revisa @conf.ini y arregla f") and "- app.py" in msg     # propuesta: tu pedido y los archivos
+    page.click("#cmForm button[type=submit]")
+    page.wait_for_selector(".changes .ch-commit:disabled:has-text('Commit')")
+    page.wait_for_selector(".info:has-text('✔️ Commit')")
+    log = subprocess.run(["git", "-C", str(w), "log", "--format=%s", "-1"], capture_output=True, text=True).stdout
+    assert log.strip() == "revisa @conf.ini y arregla f"
     ctx.close()

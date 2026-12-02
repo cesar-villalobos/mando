@@ -18,6 +18,7 @@ from . import (
     changes,
     daily,
     export_md,
+    gitops,
     jira,
     push,
     rule_suggest,
@@ -197,6 +198,36 @@ async def api_cmd(body: dict[str, Any]) -> tuple[int, dict]:
     agent = AGENTS.get(body.get("tab"))   # sin «tab»: la primera sesión
     if agent is None:
         return 404, {"error": "Esa sesión ya no existe"}
+    if cmd == "files":   # autocompletado de @archivos en la carpeta de la pestaña
+        files = await asyncio.to_thread(gitops.find_files, agent.cwd, str(arg or "")[:200])
+        return 200, {"files": files}
+    if cmd == "git_info":
+        return 200, await asyncio.to_thread(gitops.info, agent.cwd)
+    if cmd == "git_commit":   # commit (y opcionalmente push/PR) de los archivos de un resumen de cambios
+        if agent.busy:
+            return 409, {"error": "Espera a que termine la tarea en curso (o detenla) para hacer el commit"}
+        paths = body.get("paths") if isinstance(body.get("paths"), list) else []
+        message = str(body.get("message") or "")[:5000]
+        branch = str(body.get("branch") or "").strip()
+        r = await asyncio.to_thread(gitops.commit, agent.cwd, [str(x) for x in paths[:500]], message,
+                                    push=bool(body.get("push")), pr=bool(body.get("pr")), branch=branch)
+        if not r.get("ok"):
+            return 400, {"error": r.get("error") or "No se pudo hacer el commit"}
+        audit("git_commit", tab=agent.name, sha=r["sha"], branch=r["branch"], files=r["files"],
+              pushed=bool(r.get("pushed")), pr=r.get("pr_url", ""))
+        parts = [f"✔️ Commit {r['sha']} en {r['branch']} ({r['files']} archivo{'s' if r['files'] != 1 else ''})"]
+        if r.get("pushed"):
+            parts.append("subido")
+        if r.get("pr_url"):
+            parts.append(f"PR: {r['pr_url']}")
+        if r.get("push_error"):
+            parts.append(f"⚠️ no se pudo subir: {r['push_error']}")
+        if r.get("pr_error"):
+            parts.append(f"⚠️ no se pudo abrir el PR: {r['pr_error']}")
+        agent.emit("info", text=" · ".join(parts))
+        if body.get("ref"):
+            HUB.emit("changes_committed", ref=str(body["ref"])[:40], tab=agent.id, sha=r["sha"])
+        return 200, r
     if cmd == "undo_changes":   # devuelve los archivos de una tarea a como estaban antes
         if agent.busy:
             return 409, {"error": "Espera a que termine la tarea en curso (o detenla) para deshacer cambios"}
