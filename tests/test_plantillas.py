@@ -25,10 +25,10 @@ def test_crear_editar_mover_borrar(srv):
     assert v1 != v0                                         # los demás dispositivos recargan la lista
     new = r["templates"][-1]
 
-    # con un {campo} por completar nunca se envía directo
+    # con un {campo}: se puede enviar directo (la interfaz pide el campo antes)
     st, r = srv.api("/api/cmd", {"cmd": "template_save", "id": new["id"], "name": "🚀 Deploy",
-                                 "text": "Prepara el deploy a {ambiente}", "send": True})
-    assert st == 200 and next(t for t in r["templates"] if t["id"] == new["id"])["send"] is False
+                                 "text": "Prepara el deploy a {ambiente:staging}", "send": True})
+    assert st == 200 and next(t for t in r["templates"] if t["id"] == new["id"])["send"] is True
 
     st, r = srv.api("/api/cmd", {"cmd": "template_move", "arg": new["id"], "delta": -1})
     assert [t["id"] for t in r["templates"]].index(new["id"]) == len(r["templates"]) - 2

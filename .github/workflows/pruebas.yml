@@ -38,11 +38,9 @@ jobs:
       - name: Instalar Chromium para Playwright
         run: python -m playwright install --with-deps chromium
 
-      - name: Pruebas unitarias, API, HTTPS y sintaxis
-        run: pytest -m "not browser" -v
-
-      - name: Pruebas en navegador
-        run: pytest -m browser -v
+      # Todas en paralelo (un proceso por núcleo, cada uno con su navegador): ~3 min en vez de ~7
+      - name: Pruebas (unitarias, API, HTTPS, sintaxis y navegador)
+        run: python scripts/pruebas.py
 
       - name: Guardar registros si algo falla
         if: failure()
