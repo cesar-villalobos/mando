@@ -19,7 +19,15 @@ Uso:
     python server.py --instalar-inicio # arranque automático al iniciar sesión (--quitar-inicio, --estado-inicio)
     python server.py --mostrar-acceso  # enlace con token y QR, sin iniciar
     python server.py --desactivar-2fa  # quita el segundo factor (si perdiste el teléfono)
+    python server.py --configurar      # configuración guiada (.env, voz, arranque automático, QR)
 """
+import sys
+
+if __name__ == "__main__" and "--configurar" in sys.argv[1:]:
+    # antes de cargar la configuración: es la que crea el .env
+    from mando.instalar import main as configurar
+
+    sys.exit(configurar(sys.argv[1:]))
 
 from mando.app import run
 
