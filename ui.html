@@ -43,7 +43,7 @@
   #menu button:hover,#menu button:focus-visible{background:color-mix(in srgb,var(--text) 8%,transparent)}
   #menu .mi{width:22px;flex:none;text-align:center}
   #menu .menu-foot{grid-column:1/-1;border-top:1px solid var(--line);margin-top:6px;padding-top:6px}
-  #menu .menu-foot button{color:var(--bad)}
+  #menu .menu-foot{display:flex;gap:4px} #menu .menu-foot button{color:var(--bad)} #menu .menu-foot .menu-help{color:var(--text)}
   @media (min-width:760px){
     /* escritorio: panel que se despliega bajo el botón, no una franja de botones sueltos */
     #menu.open{left:auto;right:12px;top:calc(100% + 6px);width:600px;max-height:calc(100vh - 80px);
@@ -398,6 +398,16 @@
   .task-row .tk-text{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .msg.flash{animation:flash 1.6s ease-out}
   @keyframes flash{0%,30%{box-shadow:0 0 0 3px var(--accent)}100%{box-shadow:0 0 0 0 transparent}}
+  /* ayuda */
+  details.help{border:1px solid var(--line);border-radius:10px;margin:6px 0;background:var(--bg)}
+  details.help>summary{cursor:pointer;padding:10px 12px;font-weight:600;list-style:none}
+  details.help>summary::-webkit-details-marker{display:none}
+  details.help>summary::after{content:'▸';float:right;color:var(--muted)} details.help[open]>summary::after{content:'▾'}
+  .help-body{padding:0 14px 10px;font-size:14px;line-height:1.5} .help-body ol,.help-body ul{padding-left:20px;margin:6px 0} .help-body li{margin:4px 0}
+  #helpFind{width:100%;margin:4px 0 6px}
+  table.keys{width:100%;border-collapse:collapse;font-size:14px} table.keys td{padding:5px 4px;border-bottom:1px solid var(--line);vertical-align:top}
+  kbd{font-family:ui-monospace,Menlo,monospace;font-size:12px;padding:2px 6px;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;background:var(--panel);white-space:nowrap}
+  .hint-help{margin-left:4px;background:none;border:0;padding:0;color:var(--accent);text-decoration:underline;font:inherit}
 </style>
 </head>
 <body>
@@ -435,6 +445,7 @@
     <button data-cmd="backup"><span class="mi" aria-hidden="true">💾</span>Respaldo</button>
   </section>
   <section class="menu-foot">
+    <button data-cmd="help" class="menu-help"><span class="mi" aria-hidden="true">❓</span>Ayuda y guía</button>
     <button data-cmd="logout"><span class="mi" aria-hidden="true">🚪</span>Salir</button>
   </section>
 </nav>
@@ -572,7 +583,10 @@ function logFor(tab){
 function inLog(m,fn){const prev=log;log=m||prev;try{return fn()}finally{log=prev}}
 function ensureHint(m){
   if(m.children.length)return;
-  const h=div('info hint','Escribe una tarea. Las decisiones aparecerán aquí con botones.');m.appendChild(h);
+  const first=!prefs.helpSeen;
+  const h=div('info hint',(first?'👋 <b>Bienvenido a Mando.</b> ':'')+'Escribe una tarea. Las decisiones aparecerán aquí con botones. ');
+  const b=document.createElement('button');b.type='button';b.className='link hint-help';
+  b.textContent=first?'Ver la guía rápida':'❓ Ayuda';b.onclick=()=>helpDialog();h.appendChild(b);m.appendChild(h);
 }
 function showTab(tab,{scroll=true}={}){
   if(!tab)return;
@@ -2204,7 +2218,7 @@ function paintTemplates(){
   if(bar.hidden)return;
   bar.innerHTML='';
   templates.forEach(t=>{const b=document.createElement('button');b.textContent=t.name;b.dataset.tpl=t.id;
-    if(t.send)b.className='direct';b.title=t.send?'Se envía directo':'Se inserta para completar';
+    if(t.send)b.className='direct';b.title=FIELD_RE.test(t.text)?'Te pide los campos':t.send?'Se envía directo':'Se inserta para completar';
     b.onclick=()=>useTemplate(t);bar.appendChild(b)});
   const m=document.createElement('button');m.textContent='⚙️';m.title='Administrar plantillas';m.onclick=templatesDialog;bar.appendChild(m);
 }
@@ -2213,17 +2227,39 @@ function selectField(){   // deja seleccionado el primer {campo} para escribirlo
   if(m)input.setSelectionRange(m.index,m.index+m[0].length);
   else input.setSelectionRange(input.value.length,input.value.length);
 }
+// {campo} o {campo:valor por defecto}: al tocar la plantilla se pide cada campo una vez
+const FIELDS_RE=/\{([^{}\n:]{1,40})(?::([^{}\n]{0,80}))?\}/g;
+function templateFields(text){
+  const seen=new Map();
+  for(const m of text.matchAll(FIELDS_RE)){const k=m[1].trim();if(k&&!seen.has(k))seen.set(k,(m[2]||'').trim())}
+  return [...seen].map(([name,def])=>({name,def}));
+}
+function fillTemplate(text,values){return text.replace(FIELDS_RE,(_,k)=>values[k.trim()]??'')}
 async function useTemplate(t){
-  if(t.send&&!FIELD_RE.test(t.text)){
-    if(await send(t.text))toast('Enviado: '+t.name);   // incluye las capturas adjuntas, si hay
+  const fields=templateFields(t.text);
+  if(!fields.length){
+    if(t.send){if(await send(t.text))toast('Enviado: '+t.name)}   // incluye las capturas adjuntas, si hay
+    else{insertText(t.text);paintTemplates();selectField()}
     return;
   }
-  insertText(t.text); paintTemplates(); selectField();
+  showDialog(`<h3>${esc(t.name)}</h3><form class="tpl-form" id="tplFill">
+    ${fields.map((f,i)=>`<label for="tf${i}">${esc(f.name)}</label><input id="tf${i}" data-field="${esc(f.name)}" value="${esc(f.def)}" maxlength="500" ${i===0?'autofocus':''} required>`).join('')}
+    <p class="note" id="tplPreview"></p>
+    <div class="sec-actions"><button type="submit">${t.send?'➤ Enviar':'Insertar en el cuadro'}</button>${t.send?'<button type="button" id="tplEdit">Insertar para editar</button>':''}</div></form>`);
+  const values=()=>Object.fromEntries([...document.querySelectorAll('#tplFill [data-field]')].map(x=>[x.dataset.field,x.value.trim()]));
+  const preview=()=>{$('#tplPreview').textContent=fillTemplate(t.text,values())};
+  document.querySelectorAll('#tplFill [data-field]').forEach(x=>x.oninput=preview); preview();
+  const first=$('#tf0'); first.focus(); first.select();
+  const insert=()=>{dlg.close();insertText(fillTemplate(t.text,values()));paintTemplates();input.focus()};
+  if($('#tplEdit'))$('#tplEdit').onclick=insert;
+  $('#tplFill').onsubmit=async e=>{e.preventDefault();
+    if(!t.send)return insert();
+    dlg.close(); if(await send(fillTemplate(t.text,values())))toast('Enviado: '+t.name)};
 }
 function templatesDialog(edit){
   if(edit!==undefined)return templateForm(edit);
   const rows=templates.map((t,i)=>`<div class="tpl-item"><div class="who">${esc(t.name)}
-      <span class="tag">${t.send?'➤ envía directo':FIELD_RE.test(t.text)?'✏️ para completar':'se inserta'}</span><small>${esc(t.text)}</small></div>
+      <span class="tag">${FIELD_RE.test(t.text)?(t.send?'✏️ pide campos y envía':'✏️ pide campos'):t.send?'➤ envía directo':'se inserta'}</span><small>${esc(t.text)}</small></div>
       <button data-up="${esc(t.id)}" ${i?'':'disabled'} aria-label="Subir">↑</button><button data-down="${esc(t.id)}" ${i<templates.length-1?'':'disabled'} aria-label="Bajar">↓</button>
       <button data-edit="${esc(t.id)}" aria-label="Editar">✏️</button><button data-del="${esc(t.id)}" aria-label="Borrar">🗑</button></div>`).join('');
   showDialog(`<h3>⚡ Plantillas</h3>
@@ -2245,13 +2281,14 @@ function templateForm(t){
   showDialog(`<h3>${t?'✏️ Editar plantilla':'➕ Nueva plantilla'}</h3>
     <form class="tpl-form" id="tplForm">
       <input id="tplName" maxlength="40" placeholder="Nombre del botón (p. ej. 🎫 Revisar ticket)" value="${esc(t?.name||'')}" required>
-      <textarea id="tplText" maxlength="2000" placeholder="Instrucción para Claude. Usa {campo} para lo que cambia cada vez." required>${esc(t?.text||'')}</textarea>
-      <div class="tts-row"><label for="tplSend">Enviar directo al tocarla (sin editar)</label><input type="checkbox" id="tplSend" ${t?.send?'checked':''}></div>
+      <textarea id="tplText" maxlength="2000" placeholder="Instrucción para Claude. Usa {campo} o {campo:valor por defecto} para lo que cambia cada vez." required>${esc(t?.text||'')}</textarea>
+      <div class="tts-row"><label for="tplSend">Enviar directo al tocarla (si tiene campos, después de completarlos)</label><input type="checkbox" id="tplSend" ${t?.send?'checked':''}></div>
       <p class="note" id="tplHint"></p><p class="note warn" id="tplErr"></p>
       <div class="sec-actions"><button type="submit" id="tplSave">Guardar</button><button type="button" id="tplCancel">Cancelar</button></div>
     </form>`);
-  const hint=()=>{const f=FIELD_RE.test($('#tplText').value);$('#tplSend').disabled=f;if(f)$('#tplSend').checked=false;
-    $('#tplHint').textContent=f?'Tiene campos por completar: se insertará en el cuadro, no se envía directo.':''};
+  const hint=()=>{const f=templateFields($('#tplText').value);
+    $('#tplHint').textContent=f.length?`Al tocarla te pedirá: ${f.map(x=>x.name+(x.def?` (por defecto «${x.def}»)`:'')).join(', ')}.`
+      :'Usa {campo} para lo que cambia cada vez, o {campo:valor} para darle un valor por defecto.'};
   $('#tplText').oninput=hint; hint();
   $('#tplCancel').onclick=()=>templatesDialog();
   $('#tplForm').onsubmit=async e=>{e.preventDefault();
@@ -2454,6 +2491,92 @@ document.addEventListener('keydown',e=>{
   if(document.activeElement===input&&input.value.trim())return;
   e.preventDefault(); $('#stopBtn').click();
 });
+
+// ---------- ayuda y guía ----------
+const HELP=[
+ ['inicio','🚀 Primeros pasos',`<ol>
+  <li><b>Escribe una tarea</b> en el cuadro de abajo (o dicta con 🎤) y envíala con ➤. Claude trabaja en la carpeta que ves arriba (📁).</li>
+  <li>Cuando necesita permiso, aparece una <b>tarjeta</b>: ✅ Aprobar, ❌ Rechazar o ♾️ Siempre (crea una regla para no volver a preguntar). Si pide muchas seguidas, «⏩ Aprobar todo lo de esta tarea».</li>
+  <li>Puedes escribir mientras trabaja: el mensaje queda <b>en cola</b> y se envía al terminar. Para detener, ⏹️ junto al cuadro o Esc.</li>
+  <li>Al terminar verás el <b>resumen de cambios</b> con el diff de cada archivo, y puedes deshacerlos.</li>
+  <li>Instala Mando como app (menú del navegador → «Agregar a la pantalla de inicio») y activa los avisos en ☰ → 🔔 Alertas.</li></ol>`],
+ ['pestanas','🗂️ Pestañas, carpetas y agentes',`<p>Cada pestaña es una conversación independiente, con su <b>carpeta</b>, <b>agente</b> (Claude Code o Codex), modo y modelo. Hasta 6 a la vez, trabajando en paralelo.</p>
+  <ul><li><b>＋</b> crea una pestaña. Tocar la pestaña activa permite renombrarla o cerrarla.</li>
+  <li>Una pestaña que espera tu decisión <b>parpadea</b>, aunque estés en otra.</li>
+  <li>☰ → 📁 Carpeta cambia la carpeta; ☰ → 🧵 Retomar conversación sigue una anterior; ☰ → 📋 Tareas lista lo que hiciste en la pestaña.</li></ul>`],
+ ['aprobaciones','🛂 Aprobaciones y reglas',`<ul><li><b>♾️ Siempre</b> crea una regla para ese tipo de acción; las ves y editas en ☰ → ⚖️ Reglas. También puedes crear reglas de <b>bloqueo</b>, que se aplican siempre.</li>
+  <li><b>⏩ Aprobar todo lo de esta tarea</b> aprueba esa y lo que pida hasta que termine; abajo verás «⏩ Aprobando todo» para volver a preguntar.</li>
+  <li>Las preguntas de selección se responden tocando una opción. Si una tarjeta se cierra sola, dice por qué.</li>
+  <li>En el escritorio: <b>A</b> aprueba y <b>R</b> rechaza la primera tarjeta pendiente.</li></ul>`],
+ ['modos','🧠 Modos y modelos',`<ul><li><b>🛡️ Preguntar</b>: pide permiso para cambiar archivos o ejecutar. <b>✏️ Aceptar ediciones</b>: edita sin preguntar, pero pregunta antes de ejecutar comandos. <b>📋 Solo planificar</b>: investiga y propone un plan sin cambiar nada; al aprobarlo, empieza.</li>
+  <li><b>🧠 Modelo</b> elige el modelo de esa pestaña; «Predeterminado» usa el de tu configuración.</li></ul>`],
+ ['plantillas','📝 Plantillas',`<p>Los botones sobre el cuadro de texto son tareas que repites. Adminístralas con ⚙️ (al final de la barra) o ☰ → ⚡ Plantillas.</p>
+  <ul><li>Usa <code>{campo}</code> para lo que cambia cada vez: al tocar la plantilla, Mando te lo pide. Con <code>{campo:valor}</code> el campo trae ese valor por defecto. Ejemplo: <code>Despliega {servicio} en {ambiente:staging}</code>.</li>
+  <li>Marca «Enviar directo» para que se envíe apenas completes los campos (o al tocarla, si no tiene).</li></ul>`],
+ ['voz','🎤 Voz',`<ul><li><b>Dictar</b>: toca 🎤, habla y vuelve a tocar para terminar. Se transcribe con Whisper en tu PC (el audio no sale de tu red) o, si lo eliges, con el reconocimiento del navegador (Google o Apple).</li>
+  <li><b>Escuchar las respuestas</b>: actívalo en ☰ → 🎤 Voz, con la voz y velocidad que prefieras (voces del dispositivo). El botón 🔊 de arriba lo silencia.</li></ul>`],
+ ['cambios','📝 Cambios y deshacer',`<ul><li>Cada tarjeta de edición muestra el <b>diff</b>; con ⤢ lo ves a pantalla completa, con tamaño de letra y ajuste de líneas.</li>
+  <li>Al terminar, el <b>resumen de cambios</b> lista los archivos tocados. «↩️ Deshacer estos cambios» los devuelve a como estaban antes de la tarea, sin tocar los que hayas cambiado después (una vez por tarea, mientras el servidor siga encendido).</li></ul>`],
+ ['costo','💲 Costo, uso y contexto',`<ul><li>La barra de la pestaña muestra lo gastado en la conversación (💲) y cuánto del <b>contexto</b> ocupa (📚). Toca 📚 para compactarla (/compact) o empezar de nuevo.</li>
+  <li>☰ → 💲 Uso: gasto por día y por pestaña, <b>límite mensual</b> y aviso si una tarea cuesta más de un monto.</li>
+  <li>El costo es la estimación de Claude Code con precios públicos; con un gateway puede ser distinto.</li></ul>`],
+ ['automatizar','⏰ Tareas programadas y resumen',`<ul><li>☰ → ⏰ Programadas: una tarea que se envía sola a la hora que elijas, una vez o todos los días/semanas, en la pestaña que quieras.</li>
+  <li>☰ → 📊 Resumen de hoy: lo que hizo Claude en el día; puede llegar solo a una hora fija.</li>
+  <li>☰ → 🎫 Jira: convierte <code>ABC-123</code> en enlaces a tu Jira.</li></ul>`],
+ ['avisos','🔔 Avisos',`<ul><li>☰ → 🔔 Alertas: sonido, notificaciones y pantalla encendida mientras trabaja.</li>
+  <li><b>Avisos con la app cerrada</b> (Web Push): llegan aunque bloquees el teléfono. Son genéricos y cifrados: dicen que hay una decisión o que terminó una tarea (con su duración y cuántos archivos cambió), nunca el contenido.</li>
+  <li>Si se corta la conexión con el PC, una barra lo avisa y permite reintentar.</li></ul>`],
+ ['codex','🤖 Codex',`<p>Si Codex CLI está instalado en el PC, al crear una pestaña puedes elegirlo como agente. Usa las mismas tarjetas y reglas.</p>
+  <ul><li>Comandos con «/»: <code>/review</code> (cambios sin commit, o <code>/review main</code>), <code>/compact</code>, <code>/init</code> y tus skills.</li>
+  <li>🧠 Modelo muestra los modelos que informa Codex; ☰ → 🧵 Retomar conversación lista sus conversaciones.</li></ul>`],
+ ['atajos','⌨️ Atajos de teclado','TABLA'],
+ ['seguridad','🔐 Seguridad y respaldo',`<ul><li>Mando funciona solo en tu red local (o VPN). ☰ → 🔐 Seguridad muestra los dispositivos conectados, permite cerrarlos y activar la verificación en dos pasos.</li>
+  <li>☰ → 💾 Respaldo exporta e importa reglas, plantillas, tareas programadas y preferencias.</li>
+  <li>Todo lo que se aprueba, rechaza o deshace queda en la auditoría del PC.</li></ul>`],
+];
+function helpDialog(open){
+  const table=`<table class="keys">${SHORTCUTS.map(([k,d])=>`<tr><td><kbd>${esc(k)}</kbd></td><td>${esc(d)}</td></tr>`).join('')}</table><p class="note">Los atajos de una tecla funcionan cuando no estás escribiendo.</p>`;
+  showDialog(`<h3>❓ Ayuda y guía de Mando</h3><input id="helpFind" type="search" placeholder="Buscar en la ayuda (p. ej. plantillas, deshacer, voz)" aria-label="Buscar en la ayuda">
+    <div id="helpList">${HELP.map(([id,title,body])=>`<details class="help" data-help="${id}"${id===(open||'inicio')?' open':''}><summary>${title}</summary><div class="help-body">${body==='TABLA'?table:body}</div></details>`).join('')}</div>
+    <p class="note" id="helpNone" hidden>No hay coincidencias.</p>`);
+  if(!prefs.helpSeen){prefs.helpSeen=true;savePrefs();document.querySelectorAll('.hint-help').forEach(b=>b.textContent='❓ Ayuda')}
+  const f=$('#helpFind');
+  f.onkeydown=e=>{if(e.key==='Escape'){e.preventDefault();f.value?(f.value='',f.oninput()):dlg.close()}};   // Esc: borra la búsqueda o cierra
+  f.oninput=()=>{const q=f.value.trim().toLowerCase();let any=false;
+    document.querySelectorAll('#helpList .help').forEach(d=>{const hit=!q||d.textContent.toLowerCase().includes(q);d.hidden=!hit;if(q&&hit)d.open=true;any=any||hit});
+    $('#helpNone').hidden=any};
+  if(open)document.querySelector(`[data-help="${open}"]`)?.scrollIntoView({block:'start'});
+}
+
+// ---------- atajos de teclado (escritorio) ----------
+const SHORTCUTS=[
+  ['Alt + 1…6','Ir a la pestaña 1…6'],['Alt + T','Nueva pestaña'],['Ctrl/⌘ + K','Abrir o cerrar el menú'],
+  ['Ctrl/⌘ + F','Buscar en la conversación'],['/','Ir al cuadro de texto'],['A','Aprobar la primera tarjeta pendiente'],
+  ['R','Rechazar la primera tarjeta pendiente'],['Esc','Detener la tarea (o cerrar lo que esté abierto)'],
+  ['↑','Con el cuadro vacío: traer tu último mensaje'],['Enter / Shift + Enter','Enviar / salto de línea'],['?','Ver esta ayuda'],
+];
+const typing=()=>{const a=document.activeElement;return !!a&&(a.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))};
+document.addEventListener('keydown',e=>{
+  if(e.defaultPrevented||e.isComposing)return;
+  const dialogOpen=!!document.querySelector('dialog[open]');
+  // Alt + número / Alt + T: funcionan aunque estés escribiendo (e.code: en Mac, Option cambia la tecla)
+  if(e.altKey&&!e.ctrlKey&&!e.metaKey&&!dialogOpen){
+    const n=/^Digit([1-9])$/.exec(e.code);
+    if(n){const t=tabsInfo[+n[1]-1];if(t){e.preventDefault();showTab(t.id)}return}
+    if(e.code==='KeyT'){e.preventDefault();newTabDialog();return}
+  }
+  if((e.ctrlKey||e.metaKey)&&!e.altKey&&e.key.toLowerCase()==='k'){e.preventDefault();setMenu(!$('#menu').classList.contains('open'));return}
+  if(e.ctrlKey||e.metaKey||e.altKey||typing()||dialogOpen)return;
+  if(e.key==='/'){e.preventDefault();input.focus();return}
+  if(e.key==='?'){e.preventDefault();helpDialog('atajos');return}
+  const k=e.key.toLowerCase();
+  if(k==='a'||k==='r'){
+    const card=[...log.querySelectorAll('.card:not(.closed)')].find(c=>c.querySelector(k==='a'?'.yes':'.no'));
+    if(!card)return;
+    e.preventDefault(); card.scrollIntoView({block:'center'});
+    card.querySelector(k==='a'?'.yes':'.no').click();
+  }
+});
 // Tema por dispositivo: auto (sigue al sistema), claro u oscuro
 const THEMES={auto:'🌓 Automático',light:'☀️ Claro',dark:'🌙 Oscuro'};
 function themePref(){try{const t=localStorage.getItem('cr_theme');return t==='light'||t==='dark'?t:'auto'}catch(_){return 'auto'}}
@@ -2482,6 +2605,7 @@ document.querySelectorAll('#menu [data-cmd]').forEach(b=>b.onclick=async()=>{
   const cmd=b.dataset.cmd;
   if(cmd==='theme'){themeDialog();return}
   if(cmd==='tasks'){tasksDialog();return}
+  if(cmd==='help'){helpDialog();return}
   if(cmd==='compact'){setCompact(!prefs.compact);toast(prefs.compact?'Chat compacto: las acciones se agrupan':'Chat normal: se ven todas las acciones');return}
   if(cmd==='new'){if(confirm('¿Empezar una sesión nueva?'))api('/api/cmd',{cmd})}
   else if(cmd==='status'){const j=await api('/api/cmd',{cmd});if(j.status){const s=j.status;

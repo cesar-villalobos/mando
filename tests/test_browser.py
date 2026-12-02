@@ -588,15 +588,14 @@ def test_plantillas_desde_el_celular(browser, make_server):
     cel.goto(f"{s.base}/")
     cel.wait_for_selector("#tpls:not([hidden]) [data-tpl]")
 
-    # plantilla con campo: se inserta y queda seleccionado {ticket}
+    # plantilla con campo: pide el valor y lo inserta ya completado
     cel.click("#tpls button:has-text('Revisar ticket')")
-    value = cel.input_value("#input")
-    assert value.startswith("Revisa el ticket {ticket}")
-    sel = cel.evaluate("[input.selectionStart, input.selectionEnd]")
-    assert value[sel[0]:sel[1]] == "{ticket}"
-    assert cel.locator("#tpls").is_hidden()                 # con texto en el cuadro se ocultan
+    cel.wait_for_selector("#tplFill [data-field=ticket]")
     cel.keyboard.type("ABC-123")
+    assert cel.inner_text("#tplPreview").startswith("Revisa el ticket ABC-123 en Jira")
+    cel.keyboard.press("Enter")
     assert cel.input_value("#input").startswith("Revisa el ticket ABC-123 en Jira")
+    assert cel.locator("#tpls").is_hidden()                 # con texto en el cuadro se ocultan
     cel.fill("#input", "")
     cel.wait_for_selector("#tpls:not([hidden])")
 
@@ -1562,4 +1561,72 @@ def test_chat_compacto_y_tareas_de_la_pestana(browser, make_server, tmp_path):
     assert "arregla f" in row.inner_text() and "✅" in row.inner_text() and "5 archivos" in row.inner_text()
     row.click()
     page.wait_for_selector(".msg.user.flash:has-text('arregla f')")
+    ctx.close()
+
+
+
+def test_plantilla_con_varios_campos_y_valor_por_defecto(browser, make_server):
+    s = make_server("eco")
+    ctx = new_context(browser, s)
+    page = ctx.new_page()
+    page.goto(f"{s.base}/?token={TOKEN}")
+    page.wait_for_selector("#input")
+    s.login()
+    st, r = s.api("/api/cmd", {"cmd": "template_save", "name": "🚀 Deploy", "send": True,
+                       "text": "Despliega {servicio} en {ambiente:staging} y revisa {servicio} después"})
+    assert st == 200, r
+    page.wait_for_selector("#tpls button:has-text('Deploy')", timeout=8000)
+    page.click("#tpls button:has-text('Deploy')")
+    page.wait_for_selector("#tplFill")
+    assert page.locator("#tplFill [data-field]").count() == 2               # {servicio} se pide una vez
+    assert page.input_value("#tplFill [data-field=ambiente]") == "staging"
+    page.fill("#tplFill [data-field=servicio]", "pagos")
+    page.click("#tplFill button[type=submit]:has-text('Enviar')")
+    page.wait_for_selector(".msg.user:has-text('Despliega pagos en staging y revisa pagos después')")
+    ctx.close()
+
+
+def test_ayuda_y_atajos(browser, make_server):
+    s = make_server("basic")
+    ctx = new_context(browser, s, viewport={"width": 1280, "height": 800})
+    pg = ctx.new_page()
+    pg.goto(f"{s.base}/?token={TOKEN}")
+    pg.wait_for_selector("#input")
+    # bienvenida la primera vez, con acceso a la guía
+    pg.click(".hint-help:has-text('Ver la guía rápida')")
+    pg.wait_for_selector("details.help[data-help=inicio][open]")
+    assert pg.locator("details.help").count() >= 12
+    pg.fill("#helpFind", "deshacer")
+    assert pg.is_visible("details.help[data-help=cambios]") and pg.is_hidden("details.help[data-help=voz]")
+    pg.keyboard.press("Escape")                                             # 1.º borra la búsqueda
+    assert pg.input_value("#helpFind") == "" and pg.is_visible("details.help[data-help=voz]")
+    pg.keyboard.press("Escape")                                             # 2.º cierra
+    pg.wait_for_selector("dialog[open]", state="detached")
+    assert pg.inner_text(".hint-help") == "❓ Ayuda"                       # ya no dice «bienvenido»
+    # atajos
+    pg.evaluate("document.activeElement.blur()")
+    pg.keyboard.press("?")
+    pg.wait_for_selector("details.help[data-help=atajos][open] kbd")
+    pg.keyboard.press("Escape")
+    pg.wait_for_selector("dialog[open]", state="detached")
+    pg.keyboard.press("Control+k")
+    assert pg.is_visible("#menu")
+    pg.keyboard.press("Control+k")
+    assert pg.is_hidden("#menu")
+    pg.keyboard.press("Alt+t")
+    pg.wait_for_selector("#tabForm")
+    pg.fill("#tabName", "Segunda")
+    pg.click("#tabForm button[type=submit]")
+    pg.wait_for_selector("#tabs .tab.on:has-text('Segunda')")
+    pg.keyboard.press("Alt+1")
+    pg.wait_for_selector("#tabs .tab.on:has-text('Principal')")
+    pg.evaluate("document.activeElement.blur()")
+    pg.keyboard.press("/")
+    assert pg.evaluate("document.activeElement===input")
+    pg.fill("#input", "corre las pruebas")
+    pg.keyboard.press("Enter")
+    pg.wait_for_selector(".card:not(.closed) .yes", timeout=8000)
+    pg.evaluate("document.activeElement.blur()")
+    pg.keyboard.press("a")                                                  # aprueba la tarjeta pendiente
+    pg.wait_for_selector(".card.closed:has-text('Aprobado')")
     ctx.close()

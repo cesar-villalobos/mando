@@ -70,7 +70,7 @@ def validate(body: dict[str, Any]) -> tuple[dict[str, Any] | None, str | None]:
         return None, f"El nombre admite hasta {MAX_NAME} caracteres"
     if len(text) > MAX_TEXT:
         return None, f"El texto admite hasta {MAX_TEXT} caracteres"
-    send = bool(body.get("send")) and not has_fields(text)  # con campos por completar no se envía directo
+    send = bool(body.get("send"))   # con {campos}: al tocarla se piden y después se envía
     return {"name": name, "text": text, "send": send}, None
 
 

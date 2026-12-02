@@ -71,6 +71,8 @@ Claude Code sigue necesitando acceso a internet para hablar con la API de Claude
   - «Predeterminado» es el que tengas configurado en Claude Code.
   - La lista se define con `CLAUDE_MODELS`. Con un gateway, pon los nombres exactos que acepte, por ejemplo `default,claude-sonnet-5,claude-opus-5`.
 - **Tema** (☰ → 🌓 Tema): automático (según el sistema), claro u oscuro. Se guarda en cada dispositivo.
+- **Ayuda y guía** (☰ → ❓): explica cada función por secciones, con un buscador. La primera vez, el chat vacío ofrece «Ver la guía rápida».
+- **Atajos de teclado** en el escritorio: Alt+1…6 cambia de pestaña, Alt+T crea una, Ctrl/⌘+K abre el menú, «/» va al cuadro, A y R aprueban o rechazan la primera tarjeta pendiente, y «?» muestra todos los atajos.
 - **Chat compacto** (☰ → 🧹): las acciones seguidas de Claude («Read…», «Grep…») se agrupan en una línea «🔧 N acciones» que se despliega al tocarla. Se recuerda en cada dispositivo.
 - **Tareas de esta pestaña** (☰ → 📋): lista las tareas, de la más nueva a la más antigua, con su resultado, duración, costo y archivos cambiados. Al tocar una, el chat va a esa parte.
 - **Repetir o editar el último mensaje:** bajo tu último mensaje aparecen «✏️ Editar» (lo copia al cuadro) y «↻ Repetir». Con el cuadro vacío, ↑ también lo trae.
@@ -161,7 +163,7 @@ Claude Code sigue necesitando acceso a internet para hablar con la API de Claude
   - No se enlaza dentro de bloques de código, y el enlace no envía a Jira la dirección de tu servidor local.
 - **Plantillas** (⚡): botones sobre el cuadro de texto con instrucciones frecuentes, iguales en todos tus dispositivos.
   - Las marcadas con ➤ se envían al tocarlas, por ejemplo «Correr pruebas» o «Estado de git».
-  - Las que tienen un campo, como `Revisa el ticket {ticket}…`, se insertan con `{ticket}` seleccionado para escribirlo o dictarlo.
+  - Las que tienen campos, como `Revisa el ticket {ticket}…`, te los piden al tocarlas (cada campo una vez, aunque se repita) y muestran cómo queda. Con `{campo:valor}` el campo trae ese valor por defecto, por ejemplo `Despliega {servicio} en {ambiente:staging}`. Si además están marcadas para enviarse directo, se envían al completar los campos.
   - Se crean, editan, ordenan y borran en ☰ → ⚡ Plantillas. Vienen 5 de ejemplo.
 - **Respuestas habladas** (🔇/🔊 en la barra superior): con el interruptor activo, el dispositivo lee en voz alta las respuestas de Claude y avisa cuando necesita una decisión. Está apagado por defecto y se activa por dispositivo. Usa solo voces locales, así que el texto no sale de tu red.
 - **Aviso al terminar tareas largas:** cuando una tarea dura más de 30 s (configurable: siempre, 30 s, 1, 2 o 5 min, o nunca), suena un tono distinto al de las decisiones y llega la notificación «✅ Claude terminó» (o «⚠️ terminó con error») con su duración. La notificación se cierra sola al volver a la app.
@@ -429,9 +431,12 @@ Para correrlas en tu equipo:
 ```bash
 pip install -r requirements-dev.txt
 python -m playwright install chromium     # una vez
-pytest                                    # todas (≈3 min)
-pytest -m "not browser"                   # solo las rápidas (≈30 s)
+python3 scripts/pruebas.py                # todas, en paralelo (un proceso por núcleo; ≈3 min con 2 núcleos)
+python3 scripts/pruebas.py -m browser     # solo las del navegador (también -k para filtrar por nombre)
+pytest                                    # todas en un solo proceso (≈7 min)
+pytest -m "not browser"                   # solo las rápidas
 ```
+`scripts/pruebas.py` no necesita nada extra: reparte las pruebas entre varios procesos de pytest, cada uno con su navegador y sus servidores en puertos libres.
 Las pruebas no leen tu `.env` ni usan tu proxy.
 
 En GitHub se ejecutan solas en cada push a `main` y `develop` y en cada pull request, incluidos los que vengan de forks (`.github/workflows/pruebas.yml`). Para probar una rama sin abrir un PR: pestaña *Actions* → *Pruebas* → **Run workflow**.
