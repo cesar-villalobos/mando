@@ -173,13 +173,37 @@ Claude Code sigue necesitando acceso a internet para hablar con la API de Claude
   Se configura en **☰ → 🔔 Alertas**. Ver [Notificaciones en el teléfono](#notificaciones-en-el-teléfono).
 
 ## Instalación
+
+**En un paso** (macOS y Linux):
 ```bash
-mkdir -p ~/mando && cd ~/mando
-# o: git clone https://github.com/cesar-villalobos/mando.git ~/mando
+git clone https://github.com/cesar-villalobos/mando.git ~/mando && cd ~/mando && ./install.sh
+```
+**Windows** (PowerShell):
+```powershell
+git clone https://github.com/cesar-villalobos/mando.git $HOME\mando; cd $HOME\mando; .\install.ps1
+```
+(si PowerShell no deja correr scripts: `powershell -ExecutionPolicy Bypass -File .\install.ps1`)
+
+El instalador busca Python 3.10 o más nuevo, crea el entorno `.venv`, instala las dependencias y abre una **configuración guiada** de cuatro pasos:
+1. **Revisa el equipo:** Python, claude-agent-sdk, Claude Code, Codex y git.
+2. **Crea el `.env`:** te pregunta la carpeta del proyecto, las carpetas que podrás elegir desde el celular y el puerto. Si en tu terminal tienes variables del gateway o del proxy (`ANTHROPIC_BASE_URL`, `HTTPS_PROXY`…), ofrece copiarlas, para que el arranque automático también las vea. No muestra sus valores, y el archivo queda con permisos solo para tu usuario. Si ya tienes un `.env`, lo deja tal cual.
+3. **Dictado por voz (opcional):** instala Whisper en el PC.
+4. **Arranque automático:** que Mando se inicie solo al iniciar sesión.
+
+Al final muestra el **QR** para abrir Mando en el celular.
+
+Se puede volver a correr para **actualizar** (después de `git pull`): reinstala las dependencias y mantiene tu configuración. La configuración guiada también se puede abrir con `python server.py --configurar`. Para usarla sin preguntas, por ejemplo en un script: `./install.sh --si --carpeta ~/proyectos/app --puerto 8765` (`--sin-inicio` para no instalar el arranque automático, `--voz` para instalar el dictado).
+
+<details><summary>Instalación manual, paso a paso</summary>
+
+```bash
+git clone https://github.com/cesar-villalobos/mando.git ~/mando && cd ~/mando
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt          # solo claude-agent-sdk, python-dotenv y qrcode
 cp .env.example .env && chmod 600 .env   # ajusta CLAUDE_WORKDIR y ALLOWED_ROOTS
+python server.py
 ```
+</details>
 
 **Servidores MCP:** Mando usa los que ya tienes configurados en Claude Code. Para agregar uno, se hace como siempre:
 ```bash
@@ -382,7 +406,8 @@ Para usarlo fuera de casa, usa una Raspberry Pi (o un PC) como puente de Tailsca
 | `updates.py` | Aviso de versión nueva (última release en GitHub) |
 | `export_md.py` | Conversación a Markdown |
 | `budget.py` | Límite de gasto mensual |
-| `changes.py` | Resumen de los archivos que cambió cada tarea |
+| `changes.py` | Resumen de los archivos que cambió cada tarea, y deshacerlos |
+| `gitops.py` | Archivos para mencionar con @, y commit, push y PR desde el resumen de cambios |
 | `push.py` | Web Push: cifrado, VAPID, suscripciones y envío de avisos genéricos |
 | `rule_suggest.py` | Sugerir reglas tras aprobaciones repetidas |
 | `schedules.py` | Tareas programadas |
@@ -391,9 +416,10 @@ Para usarlo fuera de casa, usa una Raspberry Pi (o un PC) como puente de Tailsca
 | `attachments.py` | Validación de capturas adjuntas y bloques de imagen para Claude |
 | `voice.py` | Transcripción local de la voz con Whisper |
 | `autostart.py` | Arranque automático (Programador de tareas, LaunchAgent, systemd) |
+| `instalar.py` | Configuración guiada (`--configurar`): `.env`, voz, arranque automático y QR |
 | `app.py` | Arranque, banner con QR y opciones de línea de comandos |
 
-La interfaz está en `ui.html` (una sola página, sin dependencias) y `sw.js` (notificaciones).
+La interfaz está en `ui.html` (una sola página, sin dependencias) y `sw.js` (notificaciones). La instalación en un paso, en `install.sh` (macOS/Linux) e `install.ps1` (Windows).
 
 ## Pruebas
 El proyecto tiene pruebas automáticas que usan un **Claude Code simulado** (`tests/fake_claude.py`), así que no necesitan Claude Code, el gateway ni conexión:

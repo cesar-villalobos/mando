@@ -12,7 +12,7 @@ try:
     from dotenv import load_dotenv
 
     if not os.getenv("CR_NO_DOTENV"):  # las pruebas lo desactivan para no leer tu .env
-        load_dotenv()
+        load_dotenv(os.getenv("CR_ENV_FILE") or None)   # CR_ENV_FILE: otro .env (lo usan las pruebas)
 except ImportError:
     pass
 
