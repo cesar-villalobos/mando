@@ -71,6 +71,8 @@ Claude Code sigue necesitando acceso a internet para hablar con la API de Claude
   - «Predeterminado» es el que tengas configurado en Claude Code.
   - La lista se define con `CLAUDE_MODELS`. Con un gateway, pon los nombres exactos que acepte, por ejemplo `default,claude-sonnet-5,claude-opus-5`.
 - **Tema** (☰ → 🌓 Tema): automático (según el sistema), claro u oscuro. Se guarda en cada dispositivo.
+- **Chat compacto** (☰ → 🧹): las acciones seguidas de Claude («Read…», «Grep…») se agrupan en una línea «🔧 N acciones» que se despliega al tocarla. Se recuerda en cada dispositivo.
+- **Tareas de esta pestaña** (☰ → 📋): lista las tareas, de la más nueva a la más antigua, con su resultado, duración, costo y archivos cambiados. Al tocar una, el chat va a esa parte.
 - **Repetir o editar el último mensaje:** bajo tu último mensaje aparecen «✏️ Editar» (lo copia al cuadro) y «↻ Repetir». Con el cuadro vacío, ↑ también lo trae.
 - **Uso del contexto:** la barra de la pestaña muestra cuánto de la ventana de contexto ocupa la conversación (📚, en ámbar desde el 70 % y en rojo desde el 85 %). Al pasar el 80 % avisa una vez, y al tocarlo ofrece compactar (`/compact`) o empezar una conversación nueva.
 - **Deshacer los cambios de una tarea:** el resumen de cambios tiene «↩️ Deshacer estos cambios», que devuelve los archivos a como estaban antes de la tarea (los creados se borran y los borrados vuelven). No toca los que cambiaron después, ni los que están fuera de las carpetas permitidas. Se puede hacer una vez por tarea, mientras el servidor siga encendido.

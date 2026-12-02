@@ -1525,3 +1525,41 @@ def test_indicador_de_contexto(browser, make_server):
     pg.click("#ctxCompact")                                                 # manda /compact
     pg.wait_for_selector(".msg.user:has-text('/compact')")
     ctx.close()
+
+
+def test_chat_compacto_y_tareas_de_la_pestana(browser, make_server, tmp_path):
+    from test_cambios import project
+    w = project(tmp_path)
+    s = make_server("cambios", CLAUDE_WORKDIR=str(w), ALLOWED_ROOTS=str(w))
+    ctx = new_context(browser, s)
+    page = ctx.new_page()
+    page.goto(f"{s.base}/?token={TOKEN}")
+    page.wait_for_selector("#input")
+    page.fill("#input", "arregla f")
+    page.click("#send")
+    for i in range(1, 4):
+        page.click(".card:not(.closed) .yes")
+        page.wait_for_function(f"document.querySelectorAll('.card.closed').length>={i}")
+    page.wait_for_selector(".card.changes")
+    # normal: las acciones se ven; compacto: quedan agrupadas
+    tools = page.locator(".tools .tool")
+    assert tools.count() >= 2 and tools.first.is_visible()
+    page.click("#menuBtn")
+    page.click("[data-cmd=compact]")
+    assert page.get_attribute("[data-cmd=compact]", "aria-pressed") == "true"
+    assert not tools.first.is_visible()
+    sums = page.locator(".tools-sum:visible")
+    assert sums.count() >= 1 and "acci" in sums.first.inner_text()
+    sums.first.click()                                                       # se despliega al tocarlo
+    assert page.locator(".tools.open .tool").first.is_visible()
+    page.reload()
+    page.wait_for_selector("#input")
+    assert page.evaluate("document.body.classList.contains('compact')")    # se recuerda en este dispositivo
+    # tareas de la pestaña
+    page.click("#menuBtn")
+    page.click("[data-cmd=tasks]")
+    row = page.locator(".task-row").first
+    assert "arregla f" in row.inner_text() and "✅" in row.inner_text() and "5 archivos" in row.inner_text()
+    row.click()
+    page.wait_for_selector(".msg.user.flash:has-text('arregla f')")
+    ctx.close()
