@@ -385,6 +385,19 @@
   #ctxBtn.warn{border-color:#c27a00;color:#c27a00} #ctxBtn.full{border-color:var(--bad);color:var(--bad);font-weight:600}
   .ctx-meter{height:10px;border-radius:999px;background:var(--line);overflow:hidden;margin:10px 0 6px}
   .ctx-meter span{display:block;height:100%;background:var(--ok)} .ctx-meter.warn span{background:#c27a00} .ctx-meter.full span{background:var(--bad)}
+  /* chat compacto: acciones agrupadas */
+  .tools{align-self:center;display:flex;flex-direction:column;align-items:center;gap:2px;max-width:100%}
+  .tools-sum{display:none;border:1px solid var(--line);background:none;color:var(--muted);font-size:12px;padding:3px 10px;border-radius:999px}
+  body.compact .tools-sum{display:inline-block}
+  body.compact .tools:not(.open) .tool{display:none}
+  body.compact .tools.open .tool{font-size:12px}
+  #menu button[aria-pressed=true]::after{content:'✓';margin-left:auto;color:var(--accent);font-weight:700}
+  /* tareas de la pestaña */
+  .task-row{display:flex;align-items:flex-start;gap:10px}
+  .task-row .tk-main{flex:1;min-width:0}
+  .task-row .tk-text{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .msg.flash{animation:flash 1.6s ease-out}
+  @keyframes flash{0%,30%{box-shadow:0 0 0 3px var(--accent)}100%{box-shadow:0 0 0 0 transparent}}
 </style>
 </head>
 <body>
@@ -399,6 +412,7 @@
     <button data-cmd="new"><span class="mi" aria-hidden="true">🆕</span>Conversación nueva</button>
     <button data-cmd="sessions"><span class="mi" aria-hidden="true">🧵</span>Retomar conversación</button>
     <button data-cmd="cd"><span class="mi" aria-hidden="true">📁</span>Carpeta</button>
+    <button data-cmd="tasks"><span class="mi" aria-hidden="true">📋</span>Tareas de esta pestaña</button>
     <button data-cmd="export"><span class="mi" aria-hidden="true">📝</span>Exportar a Markdown</button>
   </section>
   <section><h4>Actividad</h4>
@@ -413,6 +427,7 @@
     <button data-cmd="jira"><span class="mi" aria-hidden="true">🎫</span>Jira</button>
   </section>
   <section><h4>Preferencias</h4>
+    <button data-cmd="compact" aria-pressed="false"><span class="mi" aria-hidden="true">🧹</span>Chat compacto</button>
     <button data-cmd="theme"><span class="mi" aria-hidden="true">🌓</span>Tema</button>
     <button data-cmd="alerts"><span class="mi" aria-hidden="true">🔔</span>Alertas</button>
     <button data-cmd="voice"><span class="mi" aria-hidden="true">🎤</span>Voz</button>
@@ -1149,7 +1164,7 @@ function renderIn(ev,live){
     case 'user':{
       if(ev.qid)document.getElementById('q-'+ev.qid)?.remove();   // salió de la cola: pasa a su lugar real
       const um=div('msg user',thumbsHtml(ev.images)+filesHtml(ev.files)+esc(ev.text));add(um,true);
-      userActions(um,ev);if(live&&ev.tab===activeTab&&!ev.qid)ttsStop();break;}
+      userActions(um,ev);taskStart(um,ev);if(live&&ev.tab===activeTab&&!ev.qid)ttsStop();break;}
     case 'queued':{
       const m=div('msg user queued',thumbsHtml(ev.images)+filesHtml(ev.files)+esc(ev.text)+'<div class="qbar">⏳ En cola · se envía cuando Claude termine <button class="qx" aria-label="Quitar de la cola">✕</button></div>');
       m.id='q-'+ev.qid; m.querySelector('.qx').onclick=()=>api('/api/cmd',{cmd:'queue_remove',arg:ev.qid,tab:ev.tab});
@@ -1165,14 +1180,14 @@ function renderIn(ev,live){
       else add(div('msg',md(ev.text)),live);
       if(live&&(!ev.tab||ev.tab===activeTab))ttsSay(ev.text);
       break;}
-    case 'tool': add(div('tool','› '+esc(ev.text)),live);break;
+    case 'tool': addTool(ev,live);break;
     case 'daily_summary': add(dailyCard(ev),live);break;
-    case 'changes': renderChanges(ev,live);break;
+    case 'changes': taskEnd(ev,{files:ev.total});renderChanges(ev,live);break;
     case 'changes_undone': markUndone(ev.ref);break;
     case 'task_end': if(live)alertDone(ev,ev.ok);break;
     case 'info': add(div('info',esc(ev.text)),live);break;
-    case 'error': add(div('msg error','💥 '+esc(ev.text)),live);if(live)alertDone(ev,false);break;
-    case 'done': add(div('done',(ev.ok?'✅ Listo':'⚠️ Terminó con error')+(ev.duration?` · ${fmtElapsed(Math.round(ev.duration))}`:'')+(ev.cost?` · US$${ev.cost.toFixed(4)}`:'')+(ev.tokens?` · ${ktok(ev.tokens)} tokens`:'')),live);if(live)notify();break;   // el aviso de «terminó» llega con task_end, con los archivos cambiados
+    case 'error': taskEnd(ev,{ok:false,duration:ev.duration});add(div('msg error','💥 '+esc(ev.text)),live);break;   // el aviso llega con task_end
+    case 'done': taskEnd(ev,{ok:ev.ok,duration:ev.duration,cost:ev.cost,tokens:ev.tokens});add(div('done',(ev.ok?'✅ Listo':'⚠️ Terminó con error')+(ev.duration?` · ${fmtElapsed(Math.round(ev.duration))}`:'')+(ev.cost?` · US$${ev.cost.toFixed(4)}`:'')+(ev.tokens?` · ${ktok(ev.tokens)} tokens`:'')),live);if(live)notify();break;   // el aviso de «terminó» llega con task_end, con los archivos cambiados
     case 'perm': renderPerm(ev,live);if(live&&!decided[ev.ref])ttsNotice((ev.tool==='ExitPlanMode'?'Claude propone un plan':'Claude necesita tu aprobación')+where(ev)+'.');break;
     case 'question': renderQuestion(ev,live);if(live&&!decided[ev.ref])ttsNotice('Claude tiene una pregunta'+where(ev)+'.');break;
     case 'decided': decided[ev.ref]=ev.label;closeCard(ev.ref,ev.label);closeNotif(ev.ref);break;
@@ -1282,6 +1297,8 @@ const PREF_KEY='cr_prefs';
 const prefs={updateSeen:'',budgetSeen:'',sound:true,notify:true,wake:true,detail:false,asked:false,doneAfter:30,voice:'auto',voiceBrowserOk:false,tts:false,ttsVoice:'',ttsRate:1.1,ttsDecisions:true,tplBar:true};
 try{Object.assign(prefs,JSON.parse(localStorage.getItem(PREF_KEY)||'{}'))}catch(_){}
 function savePrefs(){try{localStorage.setItem(PREF_KEY,JSON.stringify(prefs))}catch(_){}}
+document.body.classList.toggle('compact',!!prefs.compact);
+document.querySelector('#menu [data-cmd=compact]')?.setAttribute('aria-pressed',String(!!prefs.compact));
 
 let actx=null, swReg=null, wakeLock=null, reminderTimer=null, reminders=0;
 const canNotify=()=>isSecureContext&&'Notification' in window&&'serviceWorker' in navigator;
@@ -1702,7 +1719,7 @@ function connBack(){
 
 function applySnapshot(s){
   [log,...Object.values(logs)].forEach(m=>m.innerHTML='');decided={};openCards.clear();
-  for(const o of [activity,lastText,cardTab])for(const k in o)delete o[k];
+  for(const o of [activity,lastText,cardTab,tasksOf])for(const k in o)delete o[k];
   setStatus(s.status);   // crea las pestañas antes de repartir el historial
   s.history.filter(e=>e.type==='decided').forEach(e=>decided[e.ref]=e.label);
   s.history.forEach(e=>{if(e.type!=='decided')render(e,false)});
@@ -1787,6 +1804,51 @@ input.addEventListener('keydown',e=>{
   const last=lastPrompt[activeTab]; if(!last)return;
   e.preventDefault(); input.value=last; autosize(); input.setSelectionRange(last.length,last.length);
 });
+// ---------- chat compacto: las líneas de herramientas seguidas se agrupan ----------
+// Normal: se ven todas. Compacto (☰ → Preferencias): queda «🔧 N acciones», que se despliega al tocarlo.
+function addTool(ev,live){
+  let g=log.lastElementChild;
+  if(!g||!g.classList.contains('tools')){
+    g=div('tools','');
+    const sum=document.createElement('button');sum.type='button';sum.className='tools-sum';
+    sum.onclick=()=>{const o=g.classList.toggle('open');sum.setAttribute('aria-expanded',String(o))};
+    sum.setAttribute('aria-expanded','false');g.appendChild(sum);add(g,live);
+  }
+  g.appendChild(div('tool','› '+esc(ev.text)));
+  const n=g.querySelectorAll('.tool').length;
+  g.querySelector('.tools-sum').textContent=`🔧 ${n} ${n===1?'acción':'acciones'} · ${ev.text.split(' ')[0]}…`;
+  if(live&&nearBottom())log.scrollTop=log.scrollHeight;
+}
+function setCompact(on){
+  prefs.compact=!!on; savePrefs(); document.body.classList.toggle('compact',prefs.compact);
+  const b=document.querySelector('#menu [data-cmd=compact]'); if(b)b.setAttribute('aria-pressed',String(prefs.compact));
+}
+
+// ---------- tareas de la pestaña: de tu mensaje al resultado ----------
+const tasksOf={};
+function taskStart(el,ev){
+  const t=ev.tab||activeTab;(tasksOf[t]=tasksOf[t]||[]).push({el,text:ev.text||'(captura)',ts:ev.ts,tab:t});
+}
+function taskEnd(ev,data){
+  const list=tasksOf[ev.tab||activeTab]; const last=list&&list[list.length-1]; if(!last)return;
+  Object.assign(last,Object.fromEntries(Object.entries(data).filter(([,v])=>v!==undefined)));
+}
+function tasksDialog(){
+  const list=(tasksOf[activeTab]||[]).slice().reverse();
+  showDialog(`<h3>📋 Tareas de esta pestaña</h3><p class="note">${list.length?'Toca una para ir a esa parte del chat.':'Todavía no hay tareas en esta pestaña.'}</p>`);
+  list.forEach(k=>{
+    const st=k.ok===undefined?(status.busy&&k===tasksOf[activeTab].at(-1)?'⏳':'⏹️'):k.ok?'✅':'⚠️';
+    const meta=[k.ts?new Date(k.ts*1000).toLocaleString('es', {day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'',
+      k.duration?fmtElapsed(Math.round(k.duration)):'', k.cost?usd(k.cost):(k.tokens?ktok(k.tokens)+' tokens':''),
+      k.files?`${k.files} archivo${k.files===1?'':'s'}`:''].filter(Boolean).join(' · ');
+    const r=document.createElement('button');r.className='mode-opt task-row';
+    r.innerHTML=`<span class="tk-st" aria-hidden="true">${st}</span><span class="tk-main"><span class="tk-text">${esc(k.text.replace(/\s+/g,' ').slice(0,140))}</span><small>${esc(meta)}</small></span>`;
+    r.onclick=()=>{dlg.close();k.el.scrollIntoView({block:'center',behavior:reducedMotion?'auto':'smooth'});
+      k.el.classList.remove('flash');void k.el.offsetWidth;k.el.classList.add('flash')};
+    $('#dlgBody').appendChild(r);
+  });
+}
+
 // Repetir o editar el último mensaje de la pestaña (también con ↑ en el cuadro vacío)
 const lastPrompt={};
 function userActions(m,ev){
@@ -2419,6 +2481,8 @@ document.querySelectorAll('#menu [data-cmd]').forEach(b=>b.onclick=async()=>{
   setMenu(false);
   const cmd=b.dataset.cmd;
   if(cmd==='theme'){themeDialog();return}
+  if(cmd==='tasks'){tasksDialog();return}
+  if(cmd==='compact'){setCompact(!prefs.compact);toast(prefs.compact?'Chat compacto: las acciones se agrupan':'Chat normal: se ven todas las acciones');return}
   if(cmd==='new'){if(confirm('¿Empezar una sesión nueva?'))api('/api/cmd',{cmd})}
   else if(cmd==='status'){const j=await api('/api/cmd',{cmd});if(j.status){const s=j.status;
     showDialog(`<h3>ℹ️ Estado</h3><p>📁 <code>${esc(s.cwd)}</code></p><p>🧵 ${esc(s.session||'sesión nueva')}</p>
