@@ -60,7 +60,7 @@ LOGIN_PAGE = """<!doctype html><html lang="es"><meta charset="utf-8">
 form{display:grid;gap:12px;width:min(320px,90vw)}input,button{font-size:16px;padding:12px;border-radius:10px;border:1px solid #333;background:#1c1c1e;color:#eee}
 button{background:#d97757;border:0;color:#fff;font-weight:600}p{color:#f88;margin:0}</style>
 <form method="post" action="/login"><h2>🔒 Mando</h2>%s
-<button>Entrar</button></form></html>"""
+<button>Entrar</button></form><script src="/i18n.js"></script></html>"""
 
 
 TOKEN_FIELD = '<input name="token" type="password" placeholder="Token de acceso" autocomplete="current-password" autofocus>'
@@ -128,7 +128,7 @@ async def api_transcribe(writer: asyncio.StreamWriter, headers: dict[str, str], 
         return
     t = time.time()
     try:
-        text = await transcribe(body, ctype)
+        text = await transcribe(body, ctype, headers.get("x-lang"))
     except Exception:  # noqa: BLE001
         log.exception("Error al transcribir")
         writer.write(json_response(500, {"error": "No se pudo transcribir el audio"}))

@@ -82,18 +82,23 @@ def decode_audio(path: str, sampling_rate: int = 16000) -> Any:
     return np.concatenate(chunks, axis=1).flatten().astype(np.float32) / 32768.0
 
 
-def transcribe_file(path: str) -> str:
-    """Transcribe un archivo de audio (webm/opus de Chrome, mp4/aac de Safari…)."""
+UI_LANGUAGES = {"es", "en"}
+
+
+def transcribe_file(path: str, language: str | None = None) -> str:
+    """Transcribe un archivo de audio (webm/opus de Chrome, mp4/aac de Safari…).
+    `language`: el idioma de la interfaz de ese dispositivo (es/en); si no, WHISPER_LANGUAGE."""
     audio = decode_audio(path)
-    segments, _ = _load_model().transcribe(audio, language=WHISPER_LANGUAGE, vad_filter=True, beam_size=5)
+    lang = language if language in UI_LANGUAGES else WHISPER_LANGUAGE
+    segments, _ = _load_model().transcribe(audio, language=lang, vad_filter=True, beam_size=5)
     return " ".join(s.text.strip() for s in segments).strip()
 
 
-async def transcribe(audio: bytes, content_type: str) -> str:
+async def transcribe(audio: bytes, content_type: str, language: str | None = None) -> str:
     suffix = audio_suffix(content_type) or ".webm"
     with tempfile.TemporaryDirectory(prefix="cr-voz-") as d:
         path = os.path.join(d, "audio" + suffix)
         with open(path, "wb") as f:
             f.write(audio)
         async with _lock:  # un audio a la vez: el modelo usa toda la CPU
-            return await asyncio.to_thread(transcribe_file, path)
+            return await asyncio.to_thread(transcribe_file, path, language)
