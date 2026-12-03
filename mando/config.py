@@ -60,6 +60,7 @@ APP_DIR = Path(__file__).resolve().parent.parent  # carpeta del proyecto (ui.htm
 # Archivos públicos (sin datos sensibles) que el navegador pide sin cookie
 STATIC_FILES = {
     "/sw.js": ("sw.js", "text/javascript; charset=utf-8"),
+    "/i18n.js": ("i18n.js", "text/javascript; charset=utf-8"),
     "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json"),
     "/icon.svg": ("icon.svg", "image/svg+xml"),
 }
@@ -145,7 +146,7 @@ GATEWAY_VARS = (
 
 
 SYSTEM_APPEND = (
-    "Te están usando desde una interfaz web en el celular. Responde en español, conciso y en "
+    "Te están usando desde una interfaz web en el celular. Responde en el idioma en que te escriban, conciso y en "
     "Markdown simple. Si tienes herramientas MCP disponibles, úsalas cuando ayuden a la tarea. "
     "Cuando debas tomar una decisión que dependa del usuario, usa AskUserQuestion con opciones claras."
 )

@@ -1,5 +1,7 @@
 # Mando (red local)
 
+[🇬🇧 English](README.en.md) · 🇪🇸 Español
+
 Mando es un control remoto para tu agente de programación: controla Claude Code desde el navegador del celular, **solo dentro de tu red local**. El control no pasa por Telegram, Slack ni ningún otro servicio externo.
 
 > **Antes se llamaba «Claude Remoto».** Si vienes de esa versión, al actualizar tus datos (token, dispositivos, 2FA, reglas, historial, auditoría y uso) se migran solos a los archivos nuevos `~/.mando*`. Si usabas el arranque automático, vuelve a ejecutar `python server.py --instalar-inicio`: reemplaza el anterior. Si tu `.env` fija `STATE_FILE`, `HISTORY_FILE`, `AUDIT_FILE` o `USAGE_FILE` con el nombre antiguo (venían así en el ejemplo), también se migran; el servidor te avisa para que cambies o borres esas líneas.
@@ -17,22 +19,7 @@ Mando cubre ese hueco:
 
 Si tienes una suscripción compatible y no usas un gateway, el Remote Control oficial puede ser más simple para ti.
 
-<details>
-<summary><b>🇬🇧 In English</b></summary>
-
-**Mando** lets you drive [Claude Code](https://docs.claude.com/en/docs/claude-code/overview) from your phone's browser, **over your local network only**. It is meant for people who use Claude Code **through the API, especially via a corporate AI gateway** (`ANTHROPIC_BASE_URL`), where the official [Remote Control](https://code.claude.com/docs/en/remote-control) is not available (it requires a claude.ai subscription and does not support API keys, gateways or Bedrock/Vertex/Foundry). Nothing goes through Telegram, Slack or any other third-party service; for access away from home, use a VPN (a Tailscale guide is included). The user interface and docs are in **Spanish** for now.
-
-- **Approve or reject** each tool call from cards: diffs for file edits, plan review, answers to Claude's questions, rejection with a comment.
-- **Real-time streaming**, synced across devices without refreshing. Sound alerts and system notifications with Approve/Reject buttons.
-- **Pattern rules** (always block / always allow), permission modes, per-device sessions, optional **TOTP 2FA** and a local **audit log**.
-- **Parallel sessions** in tabs, each with its own Claude Code process, folder and history; optional **autostart** at login (Windows, macOS, Linux).
-- **Voice input** transcribed on your own PC (Whisper), optional spoken replies, prompt templates, `/` command autocomplete, Jira links and screenshot attachments.
-- Python standard library plus `claude-agent-sdk`; works with the Claude API or a corporate AI gateway and any MCP servers you have configured.
-
-Quick start: `git clone https://github.com/cesar-villalobos/mando.git && cd mando && ./install.sh` (Windows: `.\install.ps1`). The installer sets up a virtual environment, walks you through the configuration and shows a QR code to open Mando on your phone. Read the security notice below and [SECURITY.md](SECURITY.md) before using it on a shared or corporate network.
-
-This is an independent, unofficial project, not affiliated with or endorsed by Anthropic. Contributions and issues in English are welcome.
-</details>
+> 🇬🇧 **English:** the full documentation is in [README.en.md](README.en.md), and the interface is available in English (☰ → 🌐 Language).
 
 > ⚠️ **Aviso de seguridad.** Quien tenga el token de acceso puede ejecutar comandos en tu equipo a través de Claude Code.
 > - Úsalo solo en redes en las que confíes.
@@ -47,6 +34,9 @@ Celular (navegador) ──Wi-Fi local──▶ tu PC :8765 ──▶ Claude Code
 ```
 
 Claude Code sigue necesitando acceso a internet para hablar con la API de Claude (o con el gateway de IA de tu empresa, si usas uno) y con los servidores MCP que tengas configurados. Lo que queda **solo en la red local** es la conexión entre el celular y tu PC.
+
+## Idioma
+La interfaz está en **español e inglés**. Por defecto sigue el idioma del navegador (español si el navegador está en español, inglés en los demás casos), y se cambia en cada dispositivo en ☰ → 🌐 Idioma. El idioma también se aplica a la página de inicio de sesión, a los avisos con la app cerrada y al dictado con Whisper. Las guías de `docs/` y los mensajes de la consola del servidor están en español.
 
 ## Qué incluye
 - Chat con Claude Code y Markdown, con **respuestas en tiempo real**: el texto aparece mientras Claude lo escribe, con un cursor parpadeante, y se ve igual en todos los dispositivos aunque te conectes a mitad de la respuesta. Se desactiva con `STREAM_TEXT=0`.
@@ -71,6 +61,7 @@ Claude Code sigue necesitando acceso a internet para hablar con la API de Claude
   - «Predeterminado» es el que tengas configurado en Claude Code.
   - La lista se define con `CLAUDE_MODELS`. Con un gateway, pon los nombres exactos que acepte, por ejemplo `default,claude-sonnet-5,claude-opus-5`.
 - **Tema** (☰ → 🌓 Tema): automático (según el sistema), claro u oscuro. Se guarda en cada dispositivo.
+- **Idioma** (☰ → 🌐 Idioma): automático (el del navegador), español o inglés. Se guarda en cada dispositivo.
 - **Ayuda y guía** (☰ → ❓): explica cada función por secciones, con un buscador. La primera vez, el chat vacío ofrece «Ver la guía rápida».
 - **Atajos de teclado** en el escritorio: Alt+1…6 cambia de pestaña, Alt+T crea una, Ctrl/⌘+K abre el menú, «/» va al cuadro, A y R aprueban o rechazan la primera tarjeta pendiente (Alt+A y Alt+R también mientras escribes), y «?» muestra todos los atajos.
 - **Chat compacto** (☰ → 🧹): las acciones seguidas de Claude («Read…», «Grep…») se agrupan en una línea «🔧 N acciones» que se despliega al tocarla. Se recuerda en cada dispositivo.
@@ -166,7 +157,7 @@ Claude Code sigue necesitando acceso a internet para hablar con la API de Claude
 - **Plantillas** (⚡): botones sobre el cuadro de texto con instrucciones frecuentes, iguales en todos tus dispositivos.
   - Las marcadas con ➤ se envían al tocarlas, por ejemplo «Correr pruebas» o «Estado de git».
   - Las que tienen campos, como `Revisa el ticket {ticket}…`, te los piden al tocarlas (cada campo una vez, aunque se repita) y muestran cómo queda. Con `{campo:valor}` el campo trae ese valor por defecto, por ejemplo `Despliega {servicio} en {ambiente:staging}`. Si además están marcadas para enviarse directo, se envían al completar los campos.
-  - Se crean, editan, ordenan y borran en ☰ → ⚡ Plantillas. Vienen 5 de ejemplo.
+  - Se crean, editan, ordenan y borran en ☰ → ⚡ Plantillas. Vienen 5 de ejemplo, que se muestran en el idioma de la interfaz.
 - **Respuestas habladas** (🔇/🔊 en la barra superior): con el interruptor activo, el dispositivo lee en voz alta las respuestas de Claude y avisa cuando necesita una decisión. Está apagado por defecto y se activa por dispositivo. Usa solo voces locales, así que el texto no sale de tu red.
 - **Aviso al terminar tareas largas:** cuando una tarea dura más de 30 s (configurable: siempre, 30 s, 1, 2 o 5 min, o nunca), suena un tono distinto al de las decisiones y llega la notificación «✅ Claude terminó» (o «⚠️ terminó con error») con su duración. La notificación se cierra sola al volver a la app.
 
@@ -296,7 +287,7 @@ La primera vez que dictes, se descarga el modelo (`base`, ~150 MB). Después fun
 - El micrófono del navegador exige HTTPS (o `127.0.0.1` en el propio PC). Ver [Notificaciones en el teléfono](#notificaciones-en-el-teléfono) para configurar los certificados.
 - En el iPhone, Safari pide permiso para el micrófono la primera vez.
 
-**Configuración** (en `.env`, todas opcionales): `VOICE_ENGINE` (`auto`, `whisper`, `browser` u `off`), `WHISPER_MODEL` (`tiny`, `base`, `small`…; `small` entiende mejor el español pero es más lento), `WHISPER_LANGUAGE` (`es`), `VOICE_MAX_MB` (8).
+**Configuración** (en `.env`, todas opcionales): `VOICE_ENGINE` (`auto`, `whisper`, `browser` u `off`), `WHISPER_MODEL` (`tiny`, `base`, `small`…; `small` entiende mejor el español pero es más lento), `WHISPER_LANGUAGE` (`es`; los dispositivos con la interfaz en español o inglés envían su idioma y Whisper usa ese), `VOICE_MAX_MB` (8).
 
 La auditoría registra cada dictado (tamaño y duración), pero no el texto ni el audio. El audio se borra apenas se transcribe.
 
@@ -427,6 +418,7 @@ Archivos de la raíz del repositorio:
 | `install.ps1` | Lo mismo para **Windows** (PowerShell): usa el lanzador `py -3` o `python`, crea `.venv\` e instala las dependencias. Si PowerShell bloquea los scripts: `powershell -ExecutionPolicy Bypass -File .\install.ps1`. |
 | `server.py` | Punto de entrada: inicia el servidor y tiene las opciones de línea de comandos (`--configurar`, `--mostrar-acceso`, `--instalar-inicio`…). |
 | `ui.html` | La interfaz: una sola página, sin dependencias. |
+| `i18n.js` | La interfaz en inglés: el diccionario y lo que lo aplica (también en la página de inicio de sesión). |
 | `sw.js` | Service worker: notificaciones y avisos con la app cerrada. |
 | `manifest.webmanifest`, `icon.svg` | Para instalar Mando como app en el teléfono. |
 | `gen-certs.sh` | Genera la CA local y el certificado para HTTPS. |
@@ -434,6 +426,8 @@ Archivos de la raíz del repositorio:
 | `requirements.txt`, `requirements-voz.txt`, `requirements-dev.txt` | Dependencias: las básicas, el dictado con Whisper y las de desarrollo. |
 | `scripts/pruebas.py` | Corre todas las pruebas en paralelo. |
 | `vpn/`, `docs/` | Puente de Tailscale y guías para entrar por VPN. |
+
+**Cómo funciona la traducción:** los textos se escriben en español en `ui.html` y en el servidor. Con la interfaz en inglés, `i18n.js` los traduce en el navegador por coincidencia exacta, o con un patrón con `{0}`, `{1}`… para lo variable. Lo que escribe el usuario y lo que responde el agente (mensajes del chat, código, diffs) nunca se toca. Si agregas un texto a la interfaz, agrega su traducción al diccionario de `i18n.js`; `tests/test_idioma.py` revisa el diccionario y el menú.
 
 ## Pruebas
 El proyecto tiene pruebas automáticas que usan un **Claude Code simulado** (`tests/fake_claude.py`), así que no necesitan Claude Code, el gateway ni conexión:
@@ -445,7 +439,7 @@ El proyecto tiene pruebas automáticas que usan un **Claude Code simulado** (`te
 | `test_sesiones.py` | Sesiones en paralelo: dos tareas a la vez, decisiones y detener por sesión, crear, renombrar, cerrar, límite, persistencia y migración |
 | `test_tls.py` | Certificados de `gen-certs.sh` y HTTPS con la CA local |
 | `test_static.py` | Sintaxis del JavaScript, del service worker y del script de certificados |
-| `test_arranque.py` | Arranque automático en Windows, macOS y Linux, aviso de variables, registro sin token, `--mostrar-acceso` y puerto ocupado |
+| `test_arranque.py` | Arranque automático en Windows, macOS y Linux, aviso de variables, registro sin token, `--mostrar-acceso`, el token en una instalación nueva y puerto ocupado |
 | `test_capturas.py` | Capturas: envío a Claude, solo miniaturas en el historial y validación (tipo, contenido, tamaño, cantidad) |
 | `test_comandos.py` | Comandos «/»: lista de Claude Code, normalización y consulta al cambiar de carpeta |
 | `test_cola.py` | Cola de mensajes: orden, quitar, detener, límite, por pestaña y reinicio |
@@ -467,6 +461,7 @@ El proyecto tiene pruebas automáticas que usan un **Claude Code simulado** (`te
 | `test_plantillas.py` | Plantillas: ejemplos, edición, validación, orden, límite y persistencia |
 | `test_voz.py` | Voz: motor según la configuración, transcripción con Whisper simulado, límites y protección del audio |
 | `test_totp.py` | Segundo factor: vectores del RFC 6238, activación, login con formulario y con enlace/QR, reutilización de códigos, recuperación |
+| `test_idioma.py` | Interfaz en inglés: diccionario, menú, idioma según el navegador y desde el menú, login, textos variables, dictado y avisos push |
 | `test_browser.py` | En Chromium real: sincronización entre pestañas (una con SSE bloqueado), indicador de trabajo, sonido, notificaciones con botones, borrar historial, activar 2FA, dictado por voz, respuestas habladas, plantillas entre dispositivos, autocompletado de comandos, enlaces a Jira, capturas adjuntas, sesiones en paralelo y diálogos en pantalla baja |
 
 Para correrlas en tu equipo:

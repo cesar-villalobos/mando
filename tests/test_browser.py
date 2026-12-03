@@ -20,6 +20,7 @@ INIT = """(()=>{
 
 
 def new_context(browser, srv, viewport=None, **kw):
+    kw.setdefault("locale", "es-CL")   # la interfaz sigue el idioma del navegador (ver test_idioma_*)
     ctx = browser.new_context(bypass_csp=True, viewport=viewport or {"width": 390, "height": 740}, **kw)
     ctx.add_init_script(INIT)
     return ctx

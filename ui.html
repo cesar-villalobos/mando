@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#141413">
 <script>/* el tema elegido se aplica antes de pintar, sin parpadeo */try{const t=localStorage.getItem('cr_theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch(_){}</script>
+<script src="/i18n.js"></script>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>Mando</title>
 <link rel="manifest" href="/manifest.webmanifest">
@@ -440,6 +441,7 @@
   <section><h4>Preferencias</h4>
     <button data-cmd="compact" aria-pressed="false"><span class="mi" aria-hidden="true">🧹</span>Chat compacto</button>
     <button data-cmd="theme"><span class="mi" aria-hidden="true">🌓</span>Tema</button>
+    <button data-cmd="lang"><span class="mi" aria-hidden="true">🌐</span>Idioma</button>
     <button data-cmd="alerts"><span class="mi" aria-hidden="true">🔔</span>Alertas</button>
     <button data-cmd="voice"><span class="mi" aria-hidden="true">🎤</span>Voz</button>
     <button data-cmd="security"><span class="mi" aria-hidden="true">🔐</span>Seguridad</button>
@@ -898,7 +900,7 @@ function thumbsHtml(images){
   const th=(images||[]).map(t=>t?`<img src="data:image/jpeg;base64,${esc(t)}" alt="Captura adjunta">`:'<span class="nothumb" title="Captura adjunta">🖼️</span>').join('');
   return th?`<div class="thumbs">${th}</div>`:'';
 }
-function where(ev){return ev.tab&&ev.tab!==activeTab&&multiTab()?' en '+tabName(ev.tab):''}
+function where(ev){return ev.tab&&ev.tab!==activeTab&&multiTab()?(I18N.lang==='en'?' in ':' en ')+tabName(ev.tab):''}
 // Una tarjeta que el servidor ya no tiene pendiente (se detuvo la tarea, se reinició…): se cierra
 // para que no quede abierta sonando cada 30 s sin poder responderse.
 const cardSeen={}; var statusAt=0;   // cuándo llegó el último estado
@@ -1240,8 +1242,8 @@ function renderIn(ev,live){
     case 'info': add(div('info',esc(ev.text)),live);break;
     case 'error': taskEnd(ev,{ok:false,duration:ev.duration});add(div('msg error','💥 '+esc(ev.text)),live);break;   // el aviso llega con task_end
     case 'done': taskEnd(ev,{ok:ev.ok,duration:ev.duration,cost:ev.cost,tokens:ev.tokens});add(div('done',(ev.ok?'✅ Listo':'⚠️ Terminó con error')+(ev.duration?` · ${fmtElapsed(Math.round(ev.duration))}`:'')+(ev.cost?` · US$${ev.cost.toFixed(4)}`:'')+(ev.tokens?` · ${ktok(ev.tokens)} tokens`:'')),live);if(live)notify();break;   // el aviso de «terminó» llega con task_end, con los archivos cambiados
-    case 'perm': renderPerm(ev,live);if(live&&!decided[ev.ref])ttsNotice((ev.tool==='ExitPlanMode'?'Claude propone un plan':'Claude necesita tu aprobación')+where(ev)+'.');break;
-    case 'question': renderQuestion(ev,live);if(live&&!decided[ev.ref])ttsNotice('Claude tiene una pregunta'+where(ev)+'.');break;
+    case 'perm': renderPerm(ev,live);if(live&&!decided[ev.ref])ttsNotice(t((ev.tool==='ExitPlanMode'?'Claude propone un plan':'Claude necesita tu aprobación')+where(ev)+'.'));break;
+    case 'question': renderQuestion(ev,live);if(live&&!decided[ev.ref])ttsNotice(t('Claude tiene una pregunta'+where(ev)+'.'));break;
     case 'decided': decided[ev.ref]=ev.label;closeCard(ev.ref,ev.label);closeNotif(ev.ref);break;
     case 'rule_suggest': renderRuleSuggest(ev,live);break;
     case 'rule_suggest_done':{
@@ -1403,11 +1405,11 @@ function sysNotify(ev){
   const body=perm?(prefs.detail?`${ev.title}\n${(ev.detail||'').slice(0,140)}`:ev.title)
                  :(prefs.detail?ev.question:ev.header);
   const pre=multiTab()&&ev.tab?`[${tabName(ev.tab)}] `:'';
-  swReg.showNotification(pre+(perm?'Claude pide permiso':'Claude tiene una pregunta'),{
+  swReg.showNotification(pre+t(perm?'Claude pide permiso':'Claude tiene una pregunta'),{
     body, tag:'cr-'+ev.ref, renotify:true, requireInteraction:true,
     icon:'/icon.svg', badge:'/icon.svg', vibrate:[200,100,200,100,200],
     data:{ref:ev.ref},
-    actions:perm?[{action:'y',title:'✅ Aprobar'},{action:'n',title:'❌ Rechazar'}]:[],
+    actions:perm?[{action:'y',title:t('✅ Aprobar')},{action:'n',title:t('❌ Rechazar')}]:[],
   }).catch(()=>{});
 }
 function chimeDone(ok){   // dos notas descendentes: distinto al aviso de decisión
@@ -1430,8 +1432,8 @@ function alertDone(ev,ok){
   if(!prefs.notify||!notifGranted()||!swReg)return;
   if(document.visibilityState==='visible'&&document.hasFocus())return;
   const resumen=(lastText[ev.tab||activeTab]||'').replace(/[`*#>]/g,'').replace(/\s+/g,' ').trim().slice(0,140);
-  swReg.showNotification((multiTab()&&ev.tab?`[${tabName(ev.tab)}] `:'')+(ok?'✅ Claude terminó':'⚠️ Claude terminó con error'),{
-    body:prefs.detail&&resumen?resumen:`Duró ${fmtElapsed(secs)}${ev.files?` · cambió ${ev.files} archivo${ev.files===1?'':'s'}`:''}. Toca para ver el resultado.`,
+  swReg.showNotification((multiTab()&&ev.tab?`[${tabName(ev.tab)}] `:'')+t(ok?'✅ Claude terminó':'⚠️ Claude terminó con error'),{
+    body:prefs.detail&&resumen?resumen:t(`Duró ${fmtElapsed(secs)}${ev.files?t(` · cambió ${ev.files} archivo${ev.files===1?'':'s'}`):''}. Toca para ver el resultado.`),
     tag:'cr-done', renotify:true, icon:'/icon.svg', badge:'/icon.svg', vibrate:[120,80,120],
   }).catch(()=>{});
 }
@@ -1686,7 +1688,7 @@ function alertsDialog(){
     unlockAudio();
     const sonó=chime(); navigator.vibrate?.([200,100,200]);
     if(prefs.notify&&notifGranted()&&swReg){
-      swReg.showNotification('Mando · prueba',{body:'Así se verán los avisos de decisión',tag:'cr-test',icon:'/icon.svg',vibrate:[200,100,200]});
+      swReg.showNotification(t('Mando · prueba'),{body:t('Así se verán los avisos de decisión'),tag:'cr-test',icon:'/icon.svg',vibrate:[200,100,200]});
     }
     toast(sonó?'🔊 Sonido OK':'🔇 Sonido desactivado o bloqueado');
   };
@@ -1890,7 +1892,7 @@ function tasksDialog(){
   showDialog(`<h3>📋 Tareas de esta pestaña</h3><p class="note">${list.length?'Toca una para ir a esa parte del chat.':'Todavía no hay tareas en esta pestaña.'}</p>`);
   list.forEach(k=>{
     const st=k.ok===undefined?(status.busy&&k===tasksOf[activeTab].at(-1)?'⏳':'⏹️'):k.ok?'✅':'⚠️';
-    const meta=[k.ts?new Date(k.ts*1000).toLocaleString('es', {day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'',
+    const meta=[k.ts?new Date(k.ts*1000).toLocaleString(I18N.lang, {day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'',
       k.duration?fmtElapsed(Math.round(k.duration)):'', k.cost?usd(k.cost):(k.tokens?ktok(k.tokens)+' tokens':''),
       k.files?`${k.files} archivo${k.files===1?'':'s'}`:''].filter(Boolean).join(' · ');
     const r=document.createElement('button');r.className='mode-opt task-row';
@@ -2165,9 +2167,9 @@ function backupDialog(){
 }
 
 // ---------- tareas programadas ----------
-const SCH_DAYS=['L','M','X','J','V','S','D'];
+const SCH_DAYS=I18N.lang==='en'?['M','T','W','T','F','S','S']:['L','M','X','J','V','S','D'];
 const fmtWhen=ts=>{if(!ts)return '—';const d=new Date(ts*1000);
-  return d.toLocaleDateString('es',{weekday:'short',day:'numeric',month:'short'})+' '+d.toLocaleTimeString('es',{hour:'2-digit',minute:'2-digit'})};
+  return d.toLocaleDateString(I18N.lang,{weekday:'short',day:'numeric',month:'short'})+' '+d.toLocaleTimeString(I18N.lang,{hour:'2-digit',minute:'2-digit'})};
 async function schedulesDialog(){
   const j=await api('/api/cmd',{cmd:'sched_list'}); if(!j.ok)return;
   const tname=id=>tabName(id)||'(pestaña cerrada)';
@@ -2240,7 +2242,7 @@ function dailyHtml(s){
 }
 function dailyCard(ev){
   const d=new Date(ev.day+'T12:00');
-  return div('card daily-sum',`<h3>📊 Resumen del día · ${esc(d.toLocaleDateString('es',{weekday:'long',day:'numeric',month:'long'}))}</h3>${dailyHtml(ev)}`);
+  return div('card daily-sum',`<h3>📊 Resumen del día · ${esc(d.toLocaleDateString(I18N.lang,{weekday:'long',day:'numeric',month:'long'}))}</h3>${dailyHtml(ev)}`);
 }
 async function dailyDialog(){
   const j=await api('/api/cmd',{cmd:'daily_get'}); if(!j.ok)return;
@@ -2283,7 +2285,9 @@ function jiraDialog(){
 let templates=[];
 const FIELD_RE=/\{[^{}\n]{1,40}\}/;
 async function loadTemplates(){const j=await api('/api/cmd',{cmd:'templates'});if(j.templates)setTemplates(j.templates)}
-function setTemplates(list){templates=list||[];paintTemplates();if(dlg.open&&$('#tplList'))templatesDialog()}
+// Las plantillas de ejemplo (en español en el servidor) se muestran y envían en el idioma de la interfaz
+const trTpl=l=>(l||[]).map(x=>({...x,name:t(x.name),text:t(x.text)}));
+function setTemplates(list){templates=trTpl(list);paintTemplates();if(dlg.open&&$('#tplList'))templatesDialog()}
 function paintTemplates(){
   const bar=$('#tpls');
   bar.hidden=!prefs.tplBar||!templates.length||!!input.value.trim()||!!(typeof rec!=='undefined'&&rec);
@@ -2365,7 +2369,7 @@ function templateForm(t){
   $('#tplCancel').onclick=()=>templatesDialog();
   $('#tplForm').onsubmit=async e=>{e.preventDefault();
     const r=await api('/api/cmd',{cmd:'template_save',id:t?.id||'',name:$('#tplName').value,text:$('#tplText').value,send:$('#tplSend').checked});
-    if(r.ok){templates=r.templates;templatesDialog();paintTemplates()}else $('#tplErr').textContent=r.error||'Error'};
+    if(r.ok){templates=trTpl(r.templates);templatesDialog();paintTemplates()}else $('#tplErr').textContent=r.error||'Error'};
 }
 $('#send').onclick=()=>send();
 
@@ -2376,17 +2380,17 @@ const TTS_MAX=1500;   // más largo: se lee el comienzo y se avisa que sigue en 
 // envían el texto a servidores externos.
 function ttsVoices(){
   const all=(synth&&synth.getVoices())||[], local=all.filter(v=>v.localService);
-  const es=local.filter(v=>/^es/i.test(v.lang));
-  return es.length?es:local;
+  const mine=local.filter(v=>v.lang.toLowerCase().startsWith(I18N.lang));
+  return mine.length?mine:local;
 }
-function ttsVoice(){const vs=ttsVoices();return vs.find(v=>v.voiceURI===prefs.ttsVoice)||vs.find(v=>/^es[-_]?(cl|419|mx|us)/i.test(v.lang))||vs[0]||null}
+function ttsVoice(){const vs=ttsVoices();return vs.find(v=>v.voiceURI===prefs.ttsVoice)||vs.find(v=>I18N.lang==='es'?/^es[-_]?(cl|419|mx|us)/i.test(v.lang):/^en[-_]?us/i.test(v.lang))||vs[0]||null}
 function speechText(t){
   t=String(t||'')
-    .replace(/```[\s\S]*?```/g,' (bloque de código). ')
+    .replace(/```[\s\S]*?```/g,' '+window.t('(bloque de código).')+' ')
     .replace(/`([^`]*)`/g,'$1')
     .replace(/!\[[^\]]*\]\([^)]*\)/g,'')
     .replace(/\[([^\]]+)\]\([^)]*\)/g,'$1')
-    .replace(/https?:\/\/\S+/g,'enlace')
+    .replace(/https?:\/\/\S+/g,window.t('enlace'))
     .replace(/^\s{0,3}#{1,6}\s*/gm,'')
     .replace(/^\s*[-*+]\s+/gm,'')
     .replace(/^\s*>\s?/gm,'')
@@ -2394,7 +2398,7 @@ function speechText(t){
     .replace(/^[ \t]*\|(.*?)\|?[ \t]*$/gm,'$1').replace(/[ \t]*\|[ \t]*/g,', ')
     .replace(/(\*\*|~~)(\S[\s\S]*?)\1/g,'$2').replace(/\*(\S[^*\n]*?)\*/g,'$1')   // sin tocar los _ de nombres_de_variables
     .replace(/\s*\n+\s*/g,'. ').replace(/(\.\s*){2,}/g,'. ').replace(/\s{2,}/g,' ').trim();
-  if(t.length>TTS_MAX)t=t.slice(0,t.lastIndexOf(' ',TTS_MAX))+'… La respuesta continúa en pantalla.';
+  if(t.length>TTS_MAX)t=t.slice(0,t.lastIndexOf(' ',TTS_MAX))+window.t('… La respuesta continúa en pantalla.');
   return t;
 }
 function ttsChunks(t){   // frases cortas: Chrome corta las locuciones largas a los ~15 s
@@ -2483,7 +2487,7 @@ async function startWhisper(){
     if(blob.size<1000){toast('No se grabó audio');return}
     const b=$('#mic'); b.classList.add('busy'); b.disabled=true; b.textContent='⏳'; input.placeholder='Transcribiendo en tu PC…';
     try{
-      const r=await fetch('/api/transcribe',{method:'POST',headers:{'X-CR':'1','Content-Type':blob.type},body:blob});
+      const r=await fetch('/api/transcribe',{method:'POST',headers:{'X-CR':'1','Content-Type':blob.type,'X-Lang':I18N.lang},body:blob});
       const j=await r.json().catch(()=>({}));
       if(r.ok){insertText(j.text);if(!j.text)toast('No se entendió nada; intenta de nuevo');input.focus()}
       else toast(j.error||`Error ${r.status} al transcribir`);
@@ -2671,6 +2675,18 @@ function themeDialog(){
     `<button class="row theme-opt mode-opt${k===cur?' on':''}" data-theme-opt="${k}" aria-pressed="${k===cur}"><span>${l}</span><small>${k==='auto'?'según el sistema':''}</small></button>`).join(''));
   document.querySelectorAll('[data-theme-opt]').forEach(b=>b.onclick=()=>{applyTheme(b.dataset.themeOpt);themeDialog()});
 }
+// Idioma de la interfaz (i18n.js): se guarda en este dispositivo y se aplica al recargar
+function langDialog(){
+  const cur=I18N.pref||'auto';
+  const opts=[['auto','Automático (idioma del navegador)',I18N.auto==='es'?'Español':'English'],['es','Español',''],['en','English','']];
+  showDialog('<h3>🌐 Idioma</h3><p class="note">Se guarda en este dispositivo. La página se recarga al cambiarlo.</p>'+opts.map(([k,l,n])=>
+    `<button class="row mode-opt${k===cur?' on':''}" data-lang-opt="${k}" aria-pressed="${k===cur}"><span>${l}</span><small class="noi18n">${n}</small></button>`).join(''));
+  document.querySelectorAll('[data-lang-opt]').forEach(b=>b.onclick=()=>{
+    const k=b.dataset.langOpt;
+    try{k==='auto'?localStorage.removeItem('cr_lang'):localStorage.setItem('cr_lang',k)}catch(_){}
+    location.reload();
+  });
+}
 matchMedia('(prefers-color-scheme: light)').addEventListener?.('change',()=>applyTheme(themePref()));
 applyTheme(themePref());
 function setMenu(open){$('#menu').classList.toggle('open',open);$('#menuBtn').setAttribute('aria-expanded',String(open))}
@@ -2683,6 +2699,7 @@ document.querySelectorAll('#menu [data-cmd]').forEach(b=>b.onclick=async()=>{
   setMenu(false);
   const cmd=b.dataset.cmd;
   if(cmd==='theme'){themeDialog();return}
+  if(cmd==='lang'){langDialog();return}
   if(cmd==='tasks'){tasksDialog();return}
   if(cmd==='help'){helpDialog();return}
   if(cmd==='compact'){setCompact(!prefs.compact);toast(prefs.compact?'Chat compacto: las acciones se agrupan':'Chat normal: se ven todas las acciones');return}

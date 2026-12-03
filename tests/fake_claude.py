@@ -238,7 +238,8 @@ elif os.getenv("FAKE_WHISPER"):  # Whisper simulado: devuelve el tamaño y el fo
     from mando import voice  # noqa: E402
 
     voice.whisper_installed = lambda: True
-    voice.transcribe_file = lambda path: f"texto dictado {Path(path).suffix} {Path(path).stat().st_size} bytes"
+    voice.transcribe_file = lambda path, language=None: (f"texto dictado {Path(path).suffix} {Path(path).stat().st_size} bytes"
+                                                     + (" [en]" if language == "en" else ""))
 
 if __name__ == "__main__":
     app.run([])
