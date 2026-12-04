@@ -39,6 +39,7 @@ from .audit import AUDIT_FILE, REQUEST, audit, audit_tail
 from .claude_sessions import resolve_dir
 from .config import (
     ALLOWED_ROOTS,
+    DEVICE_DAYS,
     MAX_COMMENT,
     PERMISSION_MODES,
     SESSION_DAYS,
@@ -325,7 +326,17 @@ async def api_cmd(body: dict[str, Any]) -> tuple[int, dict]:
     elif cmd == "sessions_list":
         req = REQUEST.get() or {}
         current = (req.get("session") or {}).get("id")
-        return 200, {"sessions": SESSIONS.listing(current), "days": SESSION_DAYS, "totp": totp_enabled()}
+        return 200, {"sessions": SESSIONS.listing(current), "days": SESSION_DAYS, "totp": totp_enabled(),
+                     "device_days": DEVICE_DAYS}
+    elif cmd == "device_key":
+        # Llave de «dispositivo recordado»: el navegador la guarda aparte de la cookie. Se entrega una nueva si este
+        # dispositivo no tiene (o el navegador perdió la suya); la anterior deja de servir.
+        me = (REQUEST.get() or {}).get("session")
+        if not me or not DEVICE_DAYS:
+            return 200, {"ok": True, "key": "", "off": not DEVICE_DAYS}
+        if body.get("have") and SESSIONS.has_key(me):
+            return 200, {"ok": True, "key": ""}
+        return 200, {"ok": True, "key": SESSIONS.issue_key(me)}
     elif cmd == "totp_setup":
         if totp_enabled():
             return 409, {"error": "El segundo factor ya está activo"}
@@ -345,7 +356,7 @@ async def api_cmd(body: dict[str, Any]) -> tuple[int, dict]:
             return 400, {"error": "Código incorrecto. Revisa la hora del teléfono e inténtalo otra vez"}
         del TOTP_SETUP[sid]
         STATE["totp"] = {"secret": secret, "last": counter, "since": time.time()}
-        closed = SESSIONS.revoke_all_except(sid)  # los demás dispositivos entran ya con código
+        closed = SESSIONS.revoke_all_except(sid, "totp")  # los demás dispositivos entran ya con código
         save_state(STATE)
         audit("totp_enabled", closed=closed)
         HUB.emit("info", text="🔐 Segundo factor activado")
@@ -384,14 +395,16 @@ async def api_cmd(body: dict[str, Any]) -> tuple[int, dict]:
                      "subscribed": push.subscribed(sid),
                      "key": push.public_key() if push.PUSH_ENABLED else ""}
     elif cmd == "session_revoke":
-        info = SESSIONS.revoke(arg)
+        me = (REQUEST.get() or {}).get("session") or {}
+        info = SESSIONS.revoke(arg, "revoked", me.get("label", ""))
         if not info:
             return 404, {"error": "Sesión inexistente"}
         audit("session_revoked", target=f"{info['label']} ({info['ip']})")
         return 200, {"ok": True}
     elif cmd == "sessions_revoke_others":
         current = ((REQUEST.get() or {}).get("session") or {}).get("id")
-        closed = SESSIONS.revoke_all_except(current)
+        me = (REQUEST.get() or {}).get("session") or {}
+        closed = SESSIONS.revoke_all_except(current, "revoked", me.get("label", ""))
         audit("sessions_revoked", count=closed)
         return 200, {"ok": True, "closed": closed}
     elif cmd == "clear_history":
@@ -409,7 +422,7 @@ async def api_cmd(body: dict[str, Any]) -> tuple[int, dict]:
             return 409, {"error": "El token está definido en .env (ACCESS_TOKEN): cámbialo ahí y reinicia"}
         STATE["token"] = secrets.token_urlsafe(24)
         current = ((REQUEST.get() or {}).get("session") or {}).get("id")
-        closed = SESSIONS.revoke_all_except(current)
+        closed = SESSIONS.revoke_all_except(current, "rotated")
         save_state(STATE)
         log.warning("🔑 Token de acceso rotado; %d sesiones cerradas", closed)
         audit("token_rotated", closed=closed)

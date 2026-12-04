@@ -459,6 +459,7 @@ The project has automated tests that use a **simulated Claude Code** (`tests/fak
 | `test_plantillas.py` | Templates: examples, editing, validation, order, limit and persistence |
 | `test_voz.py` | Voice: engine according to the configuration, transcription with simulated Whisper, limits and audio protection |
 | `test_totp.py` | Second factor: RFC 6238 vectors, activation, login with form and with link/QR, code reuse, recovery |
+| `test_recordado.py` | Resuming the session: remembered device (once, expired, cancelled when closing or rotating, with 2FA), reasons on the sign-in page, QR code without duplicate sessions and saving the token in the password manager |
 | `test_idioma.py` | English interface: dictionary, menu, language by browser and from the menu, login, variable texts, dictation and push alerts |
 | `test_browser.py` | In real Chromium: sync between tabs (one with SSE blocked), work indicator, sound, notifications with buttons, delete history, turn on 2FA, voice dictation, spoken replies, templates across devices, command autocomplete, Jira links, attached screenshots, parallel sessions and dialogs on short screens |
 
@@ -482,6 +483,9 @@ On GitHub they run by themselves on every push to `main` and `develop` and on ev
 - **Attempt limit:** besides the per-IP limit, 30 failures across all IPs (`GLOBAL_FAIL_LIMIT`) block login for 15 minutes. Sessions already open keep working.
 - **Cookie** `HttpOnly` and `SameSite=Strict`, with protection against cross-site requests (CSRF) and security headers.
 - **Per-device session** (☰ → 🔐 Security): you see each connected device with its IP and last activity, and you can close one or all the others. The device is disconnected instantly. Each session lasts `SESSION_DAYS` days (30 by default) and the PC stores only its fingerprint (SHA-256), never the cookie.
+- **Remembered device:** if a device loses its session (it expired, the browser deleted the cookie…), it resumes it by itself, without the token. For that it keeps a key separate from the cookie, which works only once: it changes on every use, so a stolen copy stops working as soon as it's used (and the legitimate device asks for the token, saying why). With 2FA it also asks for the code. It expires after `DEVICE_DAYS` days without use (30; 0 = off), and is cancelled when that device is closed, when you sign out or when the token is rotated. In ☰ → 🔐 Security they're marked "remembered".
+- **Save the token in the password manager** (☰ → 🔐 Security → "🔑 Save the token on this device"): the browser offers to save it in iCloud Keychain, Google or your password manager, with the username "Mando". The sign-in page fills it in too. That way, if a device loses its session, you can sign in without having the token at hand.
+- **The sign-in page says why** it asks for the token: the session was closed from another device, it expired, the token was rotated or the PC doesn't recognize it. On iPhone it reminds you that the home screen app and Safari keep separate sessions. Opening the link or QR code again on a device that already has a session doesn't open another one.
 - **Rotate the token** from the same panel: generates a new one and closes the other sessions. If you set `ACCESS_TOKEN` in `.env`, change it there.
 - **Audit log:** every sign-in (successful or failed), task, decision, rule and command Claude runs goes into `~/.mando-audit.jsonl`, readable only by your user. It's viewed and filtered from ☰ → 🔐 Security → *View log*, and can be downloaded. It's rotated when it reaches `AUDIT_MAX_MB` (5 MB).
 - **Web Push** (optional, off by default on each device): it's the only thing that goes to the internet, encrypted and without task details. See [Alerts with the app closed](#alerts-with-the-app-closed-web-push-optional).
@@ -511,6 +515,7 @@ Details:
 | The phone doesn't load the page | Make sure both are on the same network. Check the PC's firewall (macOS: Settings → Network → Firewall; Windows: allow Python on private networks) |
 | "Rechazada conexión… fuera de ALLOWED_NETS" in the terminal | Add your network to `ALLOWED_NETS` |
 | A device doesn't update | Check the dot in the top bar. If it's 🔴, it reconnects by itself in a few seconds. On the PC use `127.0.0.1` instead of the network IP |
+| The iPhone asks for the token even though you had signed in | The home screen app and Safari keep separate sessions: a QR code scanned with the camera opens in Safari. Open Mando from the icon (and save the token in the keychain from ☰ → 🔐 Security) |
 | It stays on ⏳ and doesn't move | There's probably a decision card waiting: scroll to the end of the chat |
 | `SSL: CERTIFICATE_VERIFY_FAILED` in Claude's replies | Set `CORP_CA_BUNDLE` (it's Claude's connection to the gateway, not the phone's) |
 

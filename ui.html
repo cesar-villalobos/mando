@@ -1533,17 +1533,21 @@ async function checkAuth(){   // si la sesión fue cerrada, volver al login
 async function securityDialog(){
   const j=await api('/api/cmd',{cmd:'sessions_list'}); if(!j.sessions)return;
   const rows=j.sessions.map(x=>`<div class="sess"><div class="who">${esc(x.label)} ${x.current?'<span class="me">· este dispositivo</span>':''}
-      <small>${esc(x.ip)} · activo ${ago(x.last_seen)} · desde ${new Date(x.created*1000).toLocaleDateString()}</small></div>
+      <small>${esc(x.ip)} · activo ${ago(x.last_seen)} · desde ${new Date(x.created*1000).toLocaleDateString(I18N.lang)}${x.asleep?' · sesión vencida, se retoma sola':x.remembered?' · recordado':''}</small></div>
       ${x.current?'':`<button data-revoke="${esc(x.id)}">Cerrar</button>`}</div>`).join('');
   showDialog(`<h3>🔐 Seguridad</h3>
     <h4>Dispositivos con sesión abierta</h4>
     <p class="note">Cada dispositivo tiene su propia sesión, válida por ${j.days} días. Cerrar una sesión desconecta ese dispositivo al instante.</p>
+    ${j.device_days?`<p class="note">Los dispositivos <b>recordados</b> retoman la sesión solos si la pierden, sin el token (con 2FA piden el código), mientras se usen al menos cada ${j.device_days} días. Cerrar uno o rotar el token lo anula.</p>`:''}
     ${rows}
     <div class="sec-actions">
       ${j.sessions.length>1?'<button id="revokeOthers">Cerrar todas las demás</button>':''}
       <button class="danger" id="rotateToken">🔑 Rotar token de acceso</button>
     </div>
     <div id="tokenOut"></div>
+    <h4>🔑 Token en el gestor de contraseñas</h4>
+    <p class="note">Guárdalo en el llavero de iCloud, Google o tu gestor: si un dispositivo pierde la sesión, entras sin tener el token a mano.</p>
+    <div class="sec-actions"><button id="saveAccess">🔑 Guardar el token en este dispositivo</button></div>
     <h4>📱 Segundo factor (2FA)</h4>
     <p class="note">${j.totp?'✅ Activo: para entrar se pide el token y un código de la app de autenticación.'
       :'Desactivado. Con 2FA, el token o el QR solos no bastan para entrar: también hace falta un código de 6 dígitos de una app como Google Authenticator, Microsoft Authenticator o Aegis.'}</p>
@@ -1556,6 +1560,7 @@ async function securityDialog(){
     <p class="note">Se guarda en tu PC y se recupera al reiniciar el servidor. Borrarlo no afecta a la auditoría ni a la sesión de Claude.</p>
     <div class="sec-actions"><button class="danger" id="clearHistory">🧹 Borrar historial del chat</button></div>`);
   $('#openAudit').onclick=()=>auditDialog('');
+  $('#saveAccess').onclick=()=>{location.href='/guardar-acceso'};
   $('#totpBtn').onclick=()=>j.totp?totpDisable():totpSetup();
   $('#clearHistory').onclick=async()=>{
     if(!confirm('¿Borrar el historial del chat en todos los dispositivos?'))return;
@@ -2728,9 +2733,17 @@ document.querySelectorAll('#menu [data-cmd]').forEach(b=>b.onclick=async()=>{
   else if(cmd==='export')exportDialog();
   else if(cmd==='rules')rulesDialog();
   else if(cmd==='security')securityDialog();
-  else if(cmd==='logout'){await fetch('/logout',{method:'POST'});location.reload()}
+  else if(cmd==='logout'){try{localStorage.removeItem('cr_dk')}catch(_){}await fetch('/logout',{method:'POST'});location.reload()}
 });
 function showDialog(html){$('#dlgBody').innerHTML=html;dlg.showModal();dlg.scrollTop=0}
+// Dispositivo recordado: la llave queda en este navegador (aparte de la cookie) y, si se pierde la sesión,
+// la página de entrada la usa para retomarla sin el token. El servidor entrega una nueva si hace falta.
+async function ensureDeviceKey(){
+  let have=false;try{have=!!localStorage.getItem('cr_dk')}catch(_){return}
+  const r=await api('/api/cmd',{cmd:'device_key',have});
+  try{if(r.key)localStorage.setItem('cr_dk',r.key);else if(r.off)localStorage.removeItem('cr_dk')}catch(_){}
+}
+setTimeout(ensureDeviceKey,1500);
 $('#dlgX').onclick=$('#dlgClose').onclick=()=>dlg.close();
 // Tocar fuera del diálogo (en el fondo oscuro) también lo cierra
 dlg.addEventListener('click',e=>{if(e.target!==dlg)return;const r=dlg.getBoundingClientRect();

@@ -185,6 +185,8 @@ COOKIE = "cr_session"
 
 
 SESSION_DAYS = int(os.getenv("SESSION_DAYS", "30"))
+# Dispositivo recordado: días sin usarse tras los que su llave vence (0 = desactivado)
+DEVICE_DAYS = int(os.getenv("DEVICE_DAYS", "30"))
 
 
 logging.basicConfig(format="%(asctime)s %(levelname)s %(name)s: %(message)s", level=logging.INFO)

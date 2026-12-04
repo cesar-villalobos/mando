@@ -17,6 +17,7 @@ from .attachments import MAX_UPLOAD
 from .audit import AUDIT_FILE, REQUEST, audit
 from .auth import (
     FAILED_LOGINS,
+    cookie_value,
     ip_allowed,
     is_authed,
     record_failure,
@@ -25,9 +26,10 @@ from .auth import (
     too_many_failures,
 )
 from .backup import MAX_BACKUP
-from .config import APP_DIR, CA_CERT, COOKIE, STATIC_FILES, UI_FILE, log
+from .config import APP_DIR, CA_CERT, STATIC_FILES, UI_FILE, log
 from .hub import HUB
 from .sessions import SESSIONS, ua_label
+from .state import STATE
 from .totp import LOGIN_TICKETS, new_ticket, totp_enabled, totp_verify
 from .voice import MAX_AUDIO, audio_suffix, transcribe
 from .voice import engine as voice_engine
@@ -56,11 +58,45 @@ SECURITY_HEADERS = {
 
 LOGIN_PAGE = """<!doctype html><html lang="es"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Mando</title>
-<style>body{font-family:system-ui;background:#111;color:#eee;display:grid;place-items:center;height:100vh;margin:0}
-form{display:grid;gap:12px;width:min(320px,90vw)}input,button{font-size:16px;padding:12px;border-radius:10px;border:1px solid #333;background:#1c1c1e;color:#eee}
-button{background:#d97757;border:0;color:#fff;font-weight:600}p{color:#f88;margin:0}</style>
-<form method="post" action="/login"><h2>🔒 Mando</h2>%s
-<button>Entrar</button></form><script src="/i18n.js"></script></html>"""
+<style>body{font-family:system-ui;background:#111;color:#eee;display:grid;place-items:center;min-height:100vh;margin:0}
+form{display:grid;gap:12px;width:min(320px,90vw);padding:16px 0}input,button{font-size:16px;padding:12px;border-radius:10px;border:1px solid #333;background:#1c1c1e;color:#eee}
+button{background:#d97757;border:0;color:#fff;font-weight:600}p{margin:0;line-height:1.4}.err{color:#f88}.why{color:#f5c26b}
+.note{color:#aaa;font-size:14px}.user{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+label{font-size:14px;color:#aaa;display:grid;gap:4px}</style>
+<form method="post" action="/login" id="login"><h2>🔒 Mando</h2>%s
+<button>%s</button></form><script src="/i18n.js"></script>
+<script>
+// Dispositivo recordado: si este navegador guardó una llave, retoma la sesión sin el token
+(async () => {
+  let key = null;
+  try { key = localStorage.getItem('cr_dk'); } catch (_) { return; }
+  const f = document.getElementById('login');
+  if (!key || f.dataset.resume === 'no') return;
+  const msg = (cls, text) => { let p = f.querySelector('p.' + cls); if (!p) { p = document.createElement('p'); p.className = cls; f.insertBefore(p, f.children[1]); } p.textContent = text; };
+  msg('note', 'Retomando la sesión de este dispositivo…');
+  try {
+    const r = await fetch('/resume', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CR': '1' }, body: JSON.stringify({ key }) });
+    const j = await r.json().catch(() => ({}));
+    if (r.ok && j.ok) { if (j.key) localStorage.setItem('cr_dk', j.key); location.replace('/'); return; }
+    if (r.ok && j.ticket) {   // con 2FA: falta el código
+      f.querySelectorAll('input:not(.user)').forEach(i => i.remove());
+      msg('note', 'Este dispositivo es conocido: escribe el código de la app de autenticación.');
+      f.insertAdjacentHTML('beforeend', '<input type="hidden" name="ticket"><input name="code" inputmode="numeric" pattern="[0-9 ]{6,7}" maxlength="7" required autocomplete="one-time-code">');
+      f.querySelector('[name=ticket]').value = j.ticket;
+      const c = f.querySelector('[name=code]'); c.placeholder = window.t ? t('Código de 6 dígitos (app de autenticación)') : 'Código de 6 dígitos (app de autenticación)';
+      f.appendChild(f.querySelector('button')); c.focus();
+      return;
+    }
+    if (r.status !== 429) localStorage.removeItem('cr_dk');
+    f.querySelector('p.note')?.remove();
+    if (j.why) msg('why', j.why);
+  } catch (_) { f.querySelector('p.note')?.remove(); }
+})();
+</script></html>"""
+
+
+# El usuario «Mando» (invisible) hace que el llavero del teléfono ofrezca guardar el token como contraseña
+USER_FIELD = '<input class="user" name="username" autocomplete="username" value="Mando" tabindex="-1" aria-hidden="true">'
 
 
 TOKEN_FIELD = '<input name="token" type="password" placeholder="Token de acceso" autocomplete="current-password" autofocus>'
@@ -70,13 +106,42 @@ CODE_FIELD = ('<input name="code" inputmode="numeric" pattern="[0-9 ]{6,7}" maxl
               'placeholder="Código de 6 dígitos (app de autenticación)" autocomplete="one-time-code"%s>')
 
 
-def login_page(error: str = "", ticket: str = "") -> str:
-    msg = f"<p>{error}</p>" if error else ""
+IOS_NOTE = ("¿Ya usabas Mando en este teléfono? Si lo abrías desde el ícono de la pantalla de inicio, ábrelo desde "
+            "ahí: la app y Safari guardan la sesión por separado.")
+
+
+def login_page(error: str = "", ticket: str = "", why: str = "", note: str = "", resume: bool = True) -> str:
+    msg = (f'<p class="err">{error}</p>' if error else "") + (f'<p class="why">{why}</p>' if why else "")
+    msg += f'<p class="note">{note}</p>' if note else ""
     if ticket:  # el token ya se validó (enlace/QR): solo falta el código
         fields = f'<input type="hidden" name="ticket" value="{ticket}">' + CODE_FIELD % " autofocus"
     else:
-        fields = TOKEN_FIELD + (CODE_FIELD % "" if totp_enabled() else "")
-    return LOGIN_PAGE % (msg + fields)
+        fields = USER_FIELD + TOKEN_FIELD + (CODE_FIELD % "" if totp_enabled() else "")
+    page = LOGIN_PAGE % (msg + fields, "Entrar")
+    return page if resume and not ticket else page.replace('id="login">', 'id="login" data-resume="no">', 1)
+
+
+def entry_page(headers: dict[str, str]) -> str:
+    """Página de entrada de un dispositivo sin sesión válida, diciendo por qué si se sabe."""
+    raw = cookie_value(headers)
+    ua = headers.get("user-agent", "")
+    note = IOS_NOTE if not raw and ("iPhone" in ua or "iPad" in ua) else ""
+    return login_page(why=SESSIONS.why(raw), note=note)
+
+
+SAVE_PAGE_NOTE = ("Guarda el token en el gestor de contraseñas del teléfono (llavero de iCloud, Google…): así, si este "
+                  "dispositivo pierde la sesión, entras sin tenerlo a mano. Al tocar «Guardar y volver», el navegador "
+                  "ofrece guardarlo; el usuario es «Mando».")
+
+
+def save_access_page() -> str:
+    """Formulario con el token ya puesto: al enviarlo, el navegador ofrece guardarlo en su gestor de contraseñas."""
+    from html import escape
+    fields = ('<label>Usuario<input name="username" autocomplete="username" value="Mando" readonly></label>'
+              f'<label>Token<input name="token" type="password" autocomplete="current-password" '
+              f'value="{escape(STATE["token"])}" readonly></label>')
+    page = LOGIN_PAGE % (f'<p class="note">{SAVE_PAGE_NOTE}</p>' + fields, "Guardar y volver")
+    return page.replace('id="login">', 'id="login" data-resume="no">', 1)
 
 
 def http_response(status: int, body: bytes | str = b"", ctype: str = "text/plain; charset=utf-8",
@@ -111,6 +176,38 @@ async def read_head(reader: asyncio.StreamReader):
 
 async def read_body(reader: asyncio.StreamReader, length: int, timeout: float = 15) -> bytes:
     return await asyncio.wait_for(reader.readexactly(length), timeout=timeout) if length else b""
+
+
+async def resume_device(writer: asyncio.StreamWriter, headers: dict[str, str], body: bytes, ip: str) -> None:
+    """Dispositivo recordado: la llave guardada en el navegador abre una sesión nueva sin el token."""
+    if headers.get("x-cr") != "1":   # misma defensa CSRF que la API
+        writer.write(json_response(403, {"error": "Solicitud rechazada"}))
+        return
+    if too_many_failures(ip):
+        writer.write(json_response(429, {"error": "Demasiados intentos. Espera 10 minutos."}))
+        return
+    try:
+        key = str(json.loads(body or b"{}").get("key") or "")[:100]
+    except (ValueError, AttributeError):
+        key = ""
+    device = ua_label(headers.get("user-agent", ""))
+    if not SESSIONS.check_key(key):
+        record_failure(ip)
+        audit("login_failed", ip=ip, device=device, via="dispositivo recordado", reason="llave no válida")
+        writer.write(json_response(401, {"why": SESSIONS.why(key, "key")}))
+        return
+    if totp_enabled():   # con 2FA también hace falta el código; la llave se gasta al validarlo
+        ticket = new_ticket(ip)
+        LOGIN_TICKETS[ticket]["key"] = key
+        writer.write(json_response(200, {"ticket": ticket}))
+        return
+    SESSIONS.use_key(key)
+    FAILED_LOGINS.pop(ip, None)
+    cookie = start_session(ip, headers, "dispositivo recordado")
+    raw = cookie.split("=", 1)[1].split(";", 1)[0]
+    new_key = SESSIONS.issue_key(SESSIONS.get(raw, ip))
+    data = json.dumps({"ok": True, "key": new_key}).encode()
+    writer.write(http_response(200, data, "application/json", {"Set-Cookie": cookie}))
 
 
 async def api_transcribe(writer: asyncio.StreamWriter, headers: dict[str, str], body: bytes) -> None:
@@ -251,7 +348,13 @@ async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> 
                 if totp_verify(code):
                     del LOGIN_TICKETS[ticket]
                     FAILED_LOGINS.pop(ip, None)
-                    writer.write(http_response(303, headers={"Location": "/", "Set-Cookie": start_session(ip, headers, "enlace/QR + 2FA")}))
+                    via = "enlace/QR + 2FA"
+                    if t.get("key"):   # dispositivo recordado: la llave se gasta recién ahora, con el código bien
+                        if not SESSIONS.use_key(t["key"]):
+                            writer.write(http_response(401, login_page(why=SESSIONS.why(t["key"], "key")), html))
+                            return
+                        via = "dispositivo recordado + 2FA"
+                    writer.write(http_response(303, headers={"Location": "/", "Set-Cookie": start_session(ip, headers, via)}))
                     return
                 record_failure(ip)
                 t["tries"] += 1
@@ -259,6 +362,10 @@ async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> 
                     del LOGIN_TICKETS[ticket]
                 audit("login_failed", ip=ip, device=device, via="enlace/QR", reason="código 2FA incorrecto")
                 writer.write(http_response(401, login_page("Código incorrecto", ticket if t["tries"] < 5 else ""), html))
+                return
+            if token_ok(token) and is_authed(headers, ip):
+                # Ya tiene sesión (p. ej. «Guardar el token en el llavero»): se reusa, sin abrir otra
+                writer.write(http_response(303, headers={"Location": "/"}))
                 return
             if not token_ok(token):
                 record_failure(ip)
@@ -279,6 +386,10 @@ async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> 
         if path == "/" and method == "GET":
             # Enlace directo con ?token=… (p. ej. desde el QR): guarda cookie y limpia la URL
             token = parse_qs(url.query).get("token", [""])[0]
+            if token and token_ok(token) and is_authed(headers, ip):
+                # El dispositivo ya tiene sesión: se reusa (escanear el QR otra vez no acumula sesiones)
+                writer.write(http_response(303, headers={"Location": "/"}))
+                return
             if token and not too_many_failures(ip):
                 if token_ok(token) and totp_enabled():
                     # El token del enlace no basta: se pide el código (y la URL con el token se limpia)
@@ -291,14 +402,23 @@ async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> 
                 record_failure(ip)
                 audit("login_failed", ip=ip, device=ua_label(headers.get("user-agent", "")), via="enlace/QR")
             if not is_authed(headers, ip):
-                writer.write(http_response(200, login_page(), "text/html; charset=utf-8"))
+                writer.write(http_response(200, entry_page(headers), "text/html; charset=utf-8"))
                 return
             writer.write(http_response(200, UI_FILE.read_bytes(), "text/html; charset=utf-8"))
+            return
+
+        if path == "/resume" and method == "POST":
+            await resume_device(writer, headers, body, ip)
             return
 
         session = is_authed(headers, ip)
         if not session:
             writer.write(json_response(401, {"error": "No autorizado"}))
+            return
+
+        if path == "/guardar-acceso" and method == "GET":
+            audit("token_shown", via="guardar en el gestor de contraseñas")
+            writer.write(http_response(200, save_access_page(), "text/html; charset=utf-8"))
             return
         REQUEST.set({"session": session, "ip": ip})
 
@@ -327,8 +447,9 @@ async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> 
 
         if path == "/logout" and method == "POST":
             audit("logout")
-            SESSIONS.revoke(session["id"])
-            writer.write(http_response(303, headers={"Location": "/", "Set-Cookie": f"{COOKIE}=; Max-Age=0; Path=/"}))
+            SESSIONS.revoke(session["id"], "logout")
+            # La cookie (ya sin valor en el servidor) se deja: así la página de entrada dice «Cerraste la sesión»
+            writer.write(http_response(303, headers={"Location": "/"}))
             return
 
         if path == "/api/transcribe" and method == "POST":
