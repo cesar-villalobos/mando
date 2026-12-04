@@ -461,6 +461,7 @@ El proyecto tiene pruebas automáticas que usan un **Claude Code simulado** (`te
 | `test_plantillas.py` | Plantillas: ejemplos, edición, validación, orden, límite y persistencia |
 | `test_voz.py` | Voz: motor según la configuración, transcripción con Whisper simulado, límites y protección del audio |
 | `test_totp.py` | Segundo factor: vectores del RFC 6238, activación, login con formulario y con enlace/QR, reutilización de códigos, recuperación |
+| `test_recordado.py` | Retomar la sesión: dispositivo recordado (una vez, vencida, anulada al cerrar o rotar, con 2FA), motivos en la página de entrada, el QR sin sesiones duplicadas y guardar el token en el gestor |
 | `test_idioma.py` | Interfaz en inglés: diccionario, menú, idioma según el navegador y desde el menú, login, textos variables, dictado y avisos push |
 | `test_browser.py` | En Chromium real: sincronización entre pestañas (una con SSE bloqueado), indicador de trabajo, sonido, notificaciones con botones, borrar historial, activar 2FA, dictado por voz, respuestas habladas, plantillas entre dispositivos, autocompletado de comandos, enlaces a Jira, capturas adjuntas, sesiones en paralelo y diálogos en pantalla baja |
 
@@ -484,6 +485,9 @@ En GitHub se ejecutan solas en cada push a `main` y `develop` y en cada pull req
 - **Límite de intentos:** además del límite por IP, 30 fallos sumando todas las IPs (`GLOBAL_FAIL_LIMIT`) bloquean el login durante 15 minutos. Las sesiones ya abiertas siguen funcionando.
 - **Cookie** `HttpOnly` y `SameSite=Strict`, con protección contra peticiones de otros sitios (CSRF) y cabeceras de seguridad.
 - **Sesión por dispositivo** (☰ → 🔐 Seguridad): ves cada dispositivo conectado con su IP y última actividad, y puedes cerrar uno o todos los demás. El dispositivo se desconecta al instante. Cada sesión dura `SESSION_DAYS` días (30 por defecto) y en el PC solo se guarda su huella (SHA-256), nunca la cookie.
+- **Dispositivo recordado:** si un dispositivo pierde la sesión (venció, el navegador borró la cookie…), la retoma solo, sin el token. Para eso guarda una llave aparte de la cookie, que sirve una sola vez: se cambia en cada uso, así que una copia robada deja de funcionar apenas se usa (y el dispositivo legítimo pide el token, avisando por qué). Con 2FA también pide el código. Vence tras `DEVICE_DAYS` días sin usarse (30; 0 = desactivado), y se anula al cerrar ese dispositivo, al cerrar sesión o al rotar el token. En ☰ → 🔐 Seguridad se ven marcados como «recordado».
+- **Guardar el token en el gestor de contraseñas** (☰ → 🔐 Seguridad → «🔑 Guardar el token en este dispositivo»): el navegador ofrece guardarlo en el llavero de iCloud, Google o tu gestor, con el usuario «Mando». La página de entrada también lo rellena. Así, si un dispositivo pierde la sesión, entras sin tener el token a mano.
+- **La página de entrada dice por qué** pide el token: la sesión se cerró desde otro dispositivo, venció, se rotó el token o el PC no la reconoce. En iPhone recuerda que la app de la pantalla de inicio y Safari guardan la sesión por separado. Volver a abrir el enlace o el QR en un dispositivo que ya tiene sesión no abre otra.
 - **Rotar el token** desde el mismo panel: genera uno nuevo y cierra las demás sesiones. Si definiste `ACCESS_TOKEN` en `.env`, cámbialo ahí.
 - **Auditoría:** cada inicio de sesión (correcto o fallido), tarea, decisión, regla y comando que ejecuta Claude queda en `~/.mando-audit.jsonl`, solo legible por tu usuario. Se consulta y filtra desde ☰ → 🔐 Seguridad → *Ver registro*, y se puede descargar. Se rota al llegar a `AUDIT_MAX_MB` (5 MB).
 - **Web Push** (opcional, apagado por defecto en cada dispositivo): es lo único que sale a internet, cifrado y sin detalles de la tarea. Ver [Avisos con la app cerrada](#avisos-con-la-app-cerrada-web-push-opcional).
@@ -513,6 +517,7 @@ Detalles:
 | El celular no carga la página | Confirma que ambos estén en la misma red. Revisa el firewall del PC (macOS: Ajustes → Red → Firewall; Windows: permite Python en redes privadas) |
 | "Rechazada conexión… fuera de ALLOWED_NETS" en la terminal | Agrega tu red a `ALLOWED_NETS` |
 | Un dispositivo no se actualiza | Revisa el punto de la barra superior. Si está 🔴, se reconecta solo en unos segundos. En el PC usa `127.0.0.1` en vez de la IP de la red |
+| En el iPhone pide el token aunque ya habías entrado | La app de la pantalla de inicio y Safari guardan sesiones separadas: el QR escaneado con la cámara se abre en Safari. Abre Mando desde el ícono (y guarda el token en el llavero desde ☰ → 🔐 Seguridad) |
 | Se queda en ⏳ y no avanza | Probablemente hay una tarjeta de decisión esperando: baja hasta el final del chat |
 | `SSL: CERTIFICATE_VERIFY_FAILED` en las respuestas de Claude | Configura `CORP_CA_BUNDLE` (es la conexión de Claude hacia el gateway, no la del celular) |
 

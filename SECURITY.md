@@ -20,6 +20,7 @@ Esto es lo que el proyecto **sí** intenta proteger:
 - **Acceso solo con token:** token aleatorio de 32 caracteres, cookie `HttpOnly` y `SameSite=Strict`, y límites de intentos por IP y globales.
 - **Segundo factor opcional (TOTP, RFC 6238)**, sin reutilización de códigos, también para el enlace/QR con token.
 - **Sesiones por dispositivo** revocables al instante; el servidor guarda solo su hash.
+- **Dispositivo recordado:** una llave de un solo uso en el almacenamiento local del navegador retoma la sesión sin el token (con 2FA, además pide el código). Vence tras `DEVICE_DAYS` días sin uso, se anula al cerrar el dispositivo o rotar el token, y el servidor guarda solo su hash. Quien copie ese almacenamiento podría entrar una vez, igual que con la cookie; si prefieres no tenerla, usa `DEVICE_DAYS=0`.
 - **Auditoría local** de inicios de sesión, decisiones, reglas y acciones de Claude.
 - **Solo red local:** se rechazan siempre las IPs públicas. El acceso desde fuera de casa es por VPN.
 - **Protección contra CSRF y clickjacking:** cabecera propia obligatoria en la API, Content-Security-Policy y `X-Frame-Options: DENY`.
