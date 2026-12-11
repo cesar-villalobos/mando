@@ -15,7 +15,7 @@ def configurar(tmp_path, *args, **env):
     e = {k: v for k, v in os.environ.items()
          if not k.upper().endswith("_PROXY") and not k.startswith(("ANTHROPIC_", "CR_", "CLAUDE_", "ALLOWED_"))}
     e.update(HOME=str(tmp_path), CR_ENV_FILE=str(tmp_path / ".env"), STATE_FILE=str(tmp_path / "state.json"),
-             CR_AUTOSTART_DRYRUN="1", CR_AUTOSTART_OS="Linux", PYTHONUNBUFFERED="1", **env)
+             CR_AUTOSTART_DRYRUN="1", CR_AUTOSTART_OS="Linux", PYTHONUNBUFFERED="1", **({"MANDO_LANG": "es"} | env))
     return subprocess.run([sys.executable, str(ROOT / "server.py"), "--configurar", "--si", *args],
                           cwd=ROOT, env=e, capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL,
                           check=False)
@@ -76,3 +76,67 @@ def test_scripts_de_instalacion():
                             f"$null = [System.Management.Automation.Language.Parser]::ParseFile('{ROOT / 'install.ps1'}', [ref]$null, [ref]$e); exit $e.Count"],
                            check=False)
         assert r.returncode == 0
+
+
+def test_configuracion_en_ingles_con_las_opciones_en_ingles(tmp_path):
+    proj = tmp_path / "projects" / "app"
+    proj.mkdir(parents=True)
+    r = configurar(tmp_path, "--yes", "--folder", str(proj), "--port", "8798", "--no-autostart", MANDO_LANG="en")
+    assert r.returncode == 0, r.stdout + r.stderr
+    out = r.stdout
+    assert "Mando · guided setup" in out and "1/4 · Checking the computer" in out and "4/4 · Autostart" in out
+    assert "🎉 Done. Scan the QR code" in out and "Mando 0" not in out
+    assert "Revisando" not in out and "Listo" not in out
+    assert "ready. Open it on your phone" in out                       # el banner del QR también
+    env = (tmp_path / ".env").read_text()
+    assert f"CLAUDE_WORKDIR={proj}" in env and "PORT=8798" in env and "MANDO_LANG=en" in env
+
+
+def test_idioma_de_la_consola(monkeypatch):
+    from mando import consola
+    for k in ("MANDO_LANG", "LC_ALL", "LC_MESSAGES", "LANG"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("LANG", "es_CL.UTF-8")
+    assert consola.detect() == "es"
+    monkeypatch.setenv("LANG", "en_US.UTF-8")
+    assert consola.detect() == "en"
+    monkeypatch.setenv("LC_ALL", "es_ES.UTF-8")
+    assert consola.detect() == "es"
+    monkeypatch.setenv("MANDO_LANG", "en")
+    assert consola.detect() == "en"
+    # Todo lo traducible tiene los mismos {campos} en los dos idiomas
+    import re
+    for k, v in consola.EN.items():
+        assert set(re.findall(r"\{(\w+)\}", k)) == set(re.findall(r"\{(\w+)\}", v)), k
+
+
+def test_server_en_ingles(tmp_path):
+    e = {k: v for k, v in os.environ.items() if not k.upper().endswith("_PROXY")}
+    e.update(HOME=str(tmp_path), CR_ENV_FILE=str(tmp_path / ".env"), STATE_FILE=str(tmp_path / "state.json"),
+             CR_NO_DOTENV="1", MANDO_LANG="en", CR_AUTOSTART_DRYRUN="1", CR_AUTOSTART_OS="Linux",
+             CLAUDE_WORKDIR=str(tmp_path), ALLOWED_ROOTS=str(tmp_path))
+    run = lambda *a: subprocess.run([sys.executable, str(ROOT / "server.py"), *a], cwd=tmp_path, env=e,  # noqa: E731
+                                    capture_output=True, text=True, timeout=60, check=False)
+    h = run("--help").stdout
+    assert "control Claude Code from your phone" in h and "--show-access" in h and "--install-autostart" in h
+    r = run("--show-access")
+    assert r.returncode == 0 and "ready. Open it on your phone" in r.stdout and "On this computer:" in r.stdout
+    r = run("--install-autostart")
+    assert r.returncode == 0 and "✅ Autostart installed (systemd user service)." in r.stdout
+    assert "Autostart: installed" in run("--autostart-status").stdout
+    assert "Autostart removed." in run("--remove-autostart").stdout
+
+
+def test_install_sh_en_ingles(tmp_path):
+    """Los mensajes del instalador siguen el idioma del sistema (sin Python adecuado, avisa y sale)."""
+    bash = shutil.which("bash")
+    if not bash:
+        import pytest
+        pytest.skip("sin bash")
+    fake = tmp_path / "bin"   # un PATH sin Python (solo lo que el script usa antes de buscarlo)
+    fake.mkdir()
+    (fake / "dirname").symlink_to(shutil.which("dirname"))
+    for lang, msg in (("en_US.UTF-8", "Python 3.10 or newer is required"), ("es_CL.UTF-8", "Se necesita Python 3.10")):
+        r = subprocess.run([bash, str(ROOT / "install.sh")], env={"PATH": str(fake), "LANG": lang, "HOME": str(tmp_path)},
+                           capture_output=True, text=True, timeout=30, check=False)
+        assert r.returncode == 1 and msg in r.stdout, r.stdout + r.stderr

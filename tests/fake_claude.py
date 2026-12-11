@@ -4,7 +4,7 @@ No necesita Claude Code ni conexión: reemplaza ClaudeSDKClient por un cliente
 falso que emite mensajes y pide decisiones de forma determinista.
 
 Variables:
-  FAKE_SCENARIO  basic (por defecto) | slow | stream | edit | plan
+  FAKE_SCENARIO  basic (por defecto) | slow | stream | edit | plan | falla
   FAKE_WHISPER   1 = simula Whisper instalado (transcripción falsa)
   FAKE_DELAY     multiplicador de las pausas del escenario slow (por defecto 1)
 """
@@ -33,6 +33,7 @@ def tool(name: str, data: dict) -> AssistantMessage:
     return AssistantMessage(content=[ToolUseBlock(id=name, name=name, input=data)], model="fake")
 
 
+CALLS: list[str] = []
 COST_TOTALS: dict[str, float] = {}   # como el CLI real: total_cost_usd es el acumulado de la sesión
 
 
@@ -167,6 +168,14 @@ class FakeClient:
         if SCENARIO == "detener_pregunta":
             yield text("Trabajando en algo largo…")
             await asyncio.sleep(30)
+            return
+        if SCENARIO == "falla":   # la primera tarea termina con error; las siguientes, bien (para «Reintentar»)
+            CALLS.append(self.prompt)
+            yield text(f"Intento {len(CALLS)}: {self.prompt}")
+            r = result("12121212-1212-1212-1212-121212121212")
+            if len(CALLS) == 1:
+                r.is_error = True
+            yield r
             return
         if SCENARIO == "eco":   # devuelve lo que recibió Claude (para verificar los adjuntos)
             await asyncio.sleep(0.3 * DELAY)

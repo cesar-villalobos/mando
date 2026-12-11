@@ -24,6 +24,7 @@ from .config import (
     TLS_KEY,
     log,
 )
+from .consola import _
 from .hub import HUB
 from .state import STATE, save_state
 from .web import MAX_BODY, handle
@@ -52,7 +53,7 @@ def print_qr(url: str) -> None:
         qr.add_data(url)
         qr.print_ascii(invert=True)
     except ImportError:
-        print(" (pip install qrcode para ver un QR aquí)")
+        print(_(" (pip install qrcode para ver un QR aquí)"))
 
 
 def print_banner(show_token: bool | None = None) -> None:
@@ -61,35 +62,35 @@ def print_banner(show_token: bool | None = None) -> None:
         show_token = bool(sys.stdout and sys.stdout.isatty())
     scheme = "https" if TLS_CERT else "http"
     if not show_token:
-        ips = ", ".join(local_ips()) or "<IP-de-este-equipo>"
-        log.info("Mando escuchando en %s://%s:%s (carpeta %s). Para ver el enlace con token y el QR: "
-                 "python server.py --mostrar-acceso", scheme, ips, PORT,
-                 ", ".join(f"{a.name}: {a.cwd}" for a in AGENTS))
+        ips = ", ".join(local_ips()) or _("<IP-de-este-equipo>")
+        log.info(_("Mando escuchando en {scheme}://{ips}:{port} (carpeta {dirs}). Para ver el enlace con token y el QR: "
+                   "python server.py --mostrar-acceso", scheme=scheme, ips=ips, port=PORT,
+                   dirs=", ".join(f"{a.name}: {a.cwd}" for a in AGENTS)))
         return
     tok = f"/?token={STATE['token']}"
     private = [f"{scheme}://{ip}:{PORT}{tok}" for ip in local_ips()] or [
-        f"{scheme}://<IP-de-este-equipo>:{PORT}{tok}"
+        f"{scheme}://{_('<IP-de-este-equipo>')}:{PORT}{tok}"
     ]
     print("\n" + "=" * 64)
-    print(f" Mando {__version__} (LAN) listo. Abre en el celular (misma red Wi-Fi o por la VPN):")
+    print(_(" Mando {version} (LAN) listo. Abre en el celular (misma red Wi-Fi o por la VPN):", version=__version__))
     fixed = usage.fix_cumulative()
     if fixed:
-        print(f" ✅ Se corrigió el costo de {fixed} tareas anteriores (se sumaba el total acumulado de la "
-              f"sesión). Copia del original: {usage.USAGE_FILE}.bak")
+        print(_(" ✅ Se corrigió el costo de {fixed} tareas anteriores (se sumaba el total acumulado de la sesión). "
+                "Copia del original: {bak}", fixed=fixed, bak=f"{usage.USAGE_FILE}.bak"))
     if migrate.MIGRATED:
-        print(" ✅ Se migraron tus datos de «Claude Remoto» al nombre nuevo: " + ", ".join(migrate.MIGRATED))
+        print(_(" ✅ Se migraron tus datos de «Claude Remoto» al nombre nuevo: {files}", files=", ".join(migrate.MIGRATED)))
     for w in migrate.WARNINGS:
         print(" ⚠️  " + w)
     for u in private:
         print("   ", u)
     # En el propio equipo, localhost evita que el navegador pase por el proxy corporativo
-    print(f"\n 💻 En este equipo: {scheme}://127.0.0.1:{PORT}{tok}")
+    print(_("\n 💻 En este equipo: {url}", url=f"{scheme}://127.0.0.1:{PORT}{tok}"))
     if CA_CERT and Path(CA_CERT).is_file():
         ca_base = private[0].split("/?")[0]
-        print(f" 📜 CA para instalar en el teléfono: {ca_base}/ca.crt")
+        print(_(" 📜 CA para instalar en el teléfono: {url}", url=f"{ca_base}/ca.crt"))
     print(f"\n Token: {STATE['token']}")
-    print(" Carpeta: " + " · ".join(f"{a.name}: {a.cwd}" for a in AGENTS) if len(AGENTS.items) > 1
-          else f" Carpeta: {AGENTS.first().cwd}")
+    print(_(" Carpeta: {dirs}", dirs=" · ".join(f"{a.name}: {a.cwd}" for a in AGENTS) if len(AGENTS.items) > 1
+            else str(AGENTS.first().cwd)))
     print_qr(private[0])
     print("=" * 64 + "\n")
 
@@ -106,9 +107,9 @@ async def main() -> None:
         server = await asyncio.start_server(handle, BIND_HOST, PORT, ssl=ssl_ctx, limit=MAX_BODY)
     except OSError as e:
         if e.errno in (errno.EADDRINUSE, 10048):  # 10048: Windows
-            raise SystemExit(f"El puerto {PORT} ya está en uso: probablemente Mando ya está corriendo "
-                             "(¿arranque automático?). Mira el estado con: python server.py --estado-inicio\n"
-                             "Para ver el enlace y el QR: python server.py --mostrar-acceso") from None
+            raise SystemExit(_("El puerto {port} ya está en uso: probablemente Mando ya está corriendo (¿arranque "
+                               "automático?). Mira el estado con: python server.py --estado-inicio\nPara ver el enlace y "
+                               "el QR: python server.py --mostrar-acceso", port=PORT)) from None
         raise
     print_banner()
     checker = asyncio.create_task(updates.loop(emit_status))   # aviso de versión nueva (UPDATE_CHECK=0 lo apaga)
@@ -136,7 +137,7 @@ def disable_2fa() -> None:
     """Recuperación si pierdes el teléfono: requiere acceso al PC."""
     STATE.pop("totp", None)
     save_state(STATE)
-    print("Segundo factor desactivado. Vuelve a iniciar el servidor sin la opción.")
+    print(_("Segundo factor desactivado. Vuelve a iniciar el servidor sin la opción."))
 
 
 def log_to_file(path: str) -> None:
@@ -155,14 +156,21 @@ def log_to_file(path: str) -> None:
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
-    p = argparse.ArgumentParser(prog="server.py", description="Mando: control de Claude Code desde el celular.")
-    p.add_argument("--version", action="version", version=f"Mando {__version__}")
-    p.add_argument("--mostrar-acceso", action="store_true", help="muestra el enlace con token y el QR, sin iniciar")
-    p.add_argument("--instalar-inicio", action="store_true", help="arranque automático al iniciar sesión")
-    p.add_argument("--quitar-inicio", action="store_true", help="quita el arranque automático")
-    p.add_argument("--estado-inicio", action="store_true", help="estado del arranque automático")
-    p.add_argument("--desactivar-2fa", action="store_true", help="quita el segundo factor (si perdiste el teléfono)")
-    p.add_argument("--log-file", metavar="ARCHIVO", help="escribe el registro en un archivo (lo usa el arranque automático)")
+    # Cada opción tiene también su nombre en inglés (--show-access, --install-autostart…)
+    p = argparse.ArgumentParser(prog="server.py", description=_("Mando: control de Claude Code desde el celular."))
+    p.add_argument("--version", action="version", version=f"Mando {__version__}", help=_("muestra la versión"))
+    p.add_argument("--configurar", "--setup", action="store_true",
+                   help=_("configuración guiada (.env, voz, arranque automático y QR)"))
+    p.add_argument("--mostrar-acceso", "--show-access", action="store_true",
+                   help=_("muestra el enlace con token y el QR, sin iniciar"))
+    p.add_argument("--instalar-inicio", "--install-autostart", action="store_true",
+                   help=_("arranque automático al iniciar sesión"))
+    p.add_argument("--quitar-inicio", "--remove-autostart", action="store_true", help=_("quita el arranque automático"))
+    p.add_argument("--estado-inicio", "--autostart-status", action="store_true", help=_("estado del arranque automático"))
+    p.add_argument("--desactivar-2fa", "--disable-2fa", action="store_true",
+                   help=_("quita el segundo factor (si perdiste el teléfono)"))
+    p.add_argument("--log-file", metavar=_("ARCHIVO"),
+                   help=_("escribe el registro en un archivo (lo usa el arranque automático)"))
     return p.parse_args(argv)
 
 

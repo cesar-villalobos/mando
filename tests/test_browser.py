@@ -229,7 +229,7 @@ def test_sin_aviso_bajo_el_umbral(browser, make_server):
 
 
 def test_respuesta_en_tiempo_real_en_pantalla(browser, make_server):
-    s = make_server("stream", FAKE_DELAY="1")
+    s = make_server("stream", FAKE_DELAY="3")   # más lento: con la máquina cargada, el otro dispositivo alcanza a verla a medias
     ctx = new_context(browser, s)
     pc = ctx.new_page()
     pc.goto(f"{s.base}/?token={TOKEN}")

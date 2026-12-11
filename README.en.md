@@ -4,7 +4,7 @@
 
 Mando is a remote control for your coding agent: drive Claude Code from your phone's browser, **only within your local network**. Control doesn't go through Telegram, Slack or any other external service.
 
-> **It used to be called "Claude Remoto".** If you're coming from that version, your data (token, devices, 2FA, rules, history, audit log and usage) migrates by itself to the new `~/.mando*` files when you update. If you used autostart, run `python server.py --instalar-inicio` again: it replaces the old one. If your `.env` sets `STATE_FILE`, `HISTORY_FILE`, `AUDIT_FILE` or `USAGE_FILE` with the old name (the example came that way), they're migrated too; the server tells you so you can change or delete those lines.
+> **It used to be called "Claude Remoto".** If you're coming from that version, your data (token, devices, 2FA, rules, history, audit log and usage) migrates by itself to the new `~/.mando*` files when you update. If you used autostart, run `python server.py --install-autostart` again: it replaces the old one. If your `.env` sets `STATE_FILE`, `HISTORY_FILE`, `AUDIT_FILE` or `USAGE_FILE` with the old name (the example came that way), they're migrated too; the server tells you so you can change or delete those lines.
 
 > **Independent, unofficial project**, not affiliated with or endorsed by Anthropic. "Claude" and "Claude Code" are trademarks of Anthropic. For the official remote control feature, see the Claude Code documentation.
 
@@ -34,7 +34,7 @@ Phone (browser) ──local Wi-Fi──▶ your PC :8765 ──▶ Claude Code �
 Claude Code still needs internet access to talk to the Claude API (or to your company's AI gateway, if you use one) and to the MCP servers you have configured. What stays **only on the local network** is the connection between your phone and your PC.
 
 ## Language
-The interface is available in **Spanish and English**. By default it follows the browser's language (Spanish if the browser is in Spanish, English otherwise), and you can change it on each device in ☰ → 🌐 Language. The language also applies to the login page, to alerts with the app closed and to voice dictation with Whisper. The guides in `docs/` and the server's console messages are in Spanish.
+The interface is available in **Spanish and English**. By default it follows the browser's language (Spanish if the browser is in Spanish, English otherwise), and you can change it on each device in ☰ → 🌐 Language. The language also applies to the login page, to alerts with the app closed and to voice dictation with Whisper. The console (installer, guided setup, QR banner, autostart and `server.py` options) follows the system language; set it with `MANDO_LANG=es` or `en` in `.env` (the guided setup writes it down). The guides in `docs/` and the server's detailed log are in Spanish.
 
 ## What's included
 - Chat with Claude Code and Markdown, with **real-time replies**: text appears while Claude writes it, with a blinking cursor, and looks the same on every device even if you connect halfway through the reply. Turn it off with `STREAM_TEXT=0`.
@@ -65,6 +65,7 @@ The interface is available in **Spanish and English**. By default it follows the
 - **Compact chat** (☰ → 🧹): Claude's consecutive actions ("Read…", "Grep…") are grouped into a "🔧 N actions" line that expands when tapped. Remembered on each device.
 - **Tasks in this tab** (☰ → 📋): lists the tasks, newest first, with their result, duration, cost and files changed. Tapping one takes the chat to that part.
 - **Repeat or edit the last message:** under your last message there's "✏️ Edit" (copies it to the box) and "↻ Repeat". With the box empty, ↑ brings it back too.
+- **Retry a failed task:** the "⚠️ Finished with an error" line has "↻ Retry", which sends the same task again (without the screenshots).
 - **Context usage:** the tab bar shows how much of the context window the conversation uses (📚, amber from 70 % and red from 85 %). Past 80 % it warns once, and tapping it offers to compact (`/compact`) or start a new conversation.
 - **Mention files with @:** typing "@" in the box shows the list of files in the tab's folder (git's files, without the ignored ones; or the folder, without `node_modules` and the like). It filters as you type, even with skipped letters ("srcap" finds `src/app.py`).
 - **Commit from the summary of changes:** in a git repository, "✔️ Commit" commits only that task's files (anything else you have uncommitted is left alone), with a proposed message you can edit. Optionally it pushes them and opens a pull request with `gh`, on a new branch if you're on the main one. It uses your git configuration and credentials; if something is missing, it shows git's error.
@@ -173,7 +174,7 @@ git clone https://github.com/cesar-villalobos/mando.git $HOME\mando; cd $HOME\ma
 ```
 (if PowerShell won't run scripts: `powershell -ExecutionPolicy Bypass -File .\install.ps1`)
 
-The installer looks for Python 3.10 or newer, creates the `.venv` environment, installs the dependencies and opens a four-step **guided setup** (its questions are in Spanish):
+The installer looks for Python 3.10 or newer, creates the `.venv` environment, installs the dependencies and opens a four-step **guided setup** (in your system's language):
 1. **Checks the computer:** Python, claude-agent-sdk, Claude Code, Codex and git.
 2. **Creates the `.env`:** asks for the project folder, the folders you'll be able to pick from the phone and the port. If your terminal has gateway or proxy variables (`ANTHROPIC_BASE_URL`, `HTTPS_PROXY`…), it offers to copy them, so autostart sees them too. It doesn't show their values, and the file is readable only by your user. If you already have a `.env`, it leaves it as is.
 3. **Voice dictation (optional):** installs Whisper on the PC.
@@ -181,7 +182,7 @@ The installer looks for Python 3.10 or newer, creates the `.venv` environment, i
 
 At the end it shows the **QR code** to open Mando on your phone.
 
-It can be run again to **update** (after `git pull`): it reinstalls the dependencies and keeps your configuration. The guided setup can also be opened with `python server.py --configurar`. To use it without questions, for example in a script: `./install.sh --si --carpeta ~/projects/app --puerto 8765` (`--sin-inicio` to skip autostart, `--voz` to install dictation).
+It can be run again to **update** (after `git pull`): it reinstalls the dependencies and keeps your configuration. The guided setup can also be opened with `python server.py --setup`. To use it without questions, for example in a script: `./install.sh --yes --folder ~/projects/app --port 8765` (`--no-autostart` to skip autostart, `--voice` to install dictation). The Spanish names work too (`--si --carpeta --puerto --sin-inicio --voz`), and `server.py` accepts `--setup`, `--show-access`, `--install-autostart`, `--remove-autostart`, `--autostart-status` and `--disable-2fa`.
 
 <details><summary>Manual installation, step by step</summary>
 
@@ -218,7 +219,7 @@ Tip: on the phone use *Add to Home Screen* to open it like an app.
 ### Autostart
 To have the server start by itself every time you log in to the PC, without opening a terminal:
 ```bash
-python server.py --instalar-inicio    # with the same Python or virtual environment you use every day
+python server.py --install-autostart    # with the same Python or virtual environment you use every day
 ```
 It uses each system's own mechanism and **doesn't ask for administrator permissions**:
 
@@ -231,8 +232,8 @@ It uses each system's own mechanism and **doesn't ask for administrator permissi
 Details:
 - If the server crashes, it restarts by itself.
 - The log goes to `~/.mando.log`, readable only by your user and rotated automatically. **The token isn't written to the log.**
-- To see the link with the token and the QR code whenever you want to connect a new device: `python server.py --mostrar-acceso`.
-- `python server.py --estado-inicio` shows whether it's installed and running. `python server.py --quitar-inicio` turns it off.
+- To see the link with the token and the QR code whenever you want to connect a new device: `python server.py --show-access`.
+- `python server.py --autostart-status` shows whether it's installed and running. `python server.py --remove-autostart` turns it off.
 - If you run `python server.py` by hand while the automatic one is running, it tells you the port is already in use.
 - On Linux, to have it start even if you don't log in: `loginctl enable-linger $USER`.
 
@@ -412,7 +413,7 @@ Files at the root of the repository:
 
 | File | What it does |
 |---|---|
-| `install.sh` | One-step installation on **macOS and Linux**: looks for Python 3.10 or newer, creates the `.venv` environment, installs `requirements.txt` and opens the guided setup (`server.py --configurar`). Run it again to update, without losing your configuration. The options it receives (`--si`, `--carpeta`, `--puerto`, `--sin-inicio`, `--voz`) are passed to the guided setup. |
+| `install.sh` | One-step installation on **macOS and Linux**: looks for Python 3.10 or newer, creates the `.venv` environment, installs `requirements.txt` and opens the guided setup (`server.py --setup`). Run it again to update, without losing your configuration. The options it receives (`--si`, `--carpeta`, `--puerto`, `--sin-inicio`, `--voz`) are passed to the guided setup. |
 | `install.ps1` | The same for **Windows** (PowerShell): uses the `py -3` launcher or `python`, creates `.venv\` and installs the dependencies. If PowerShell blocks scripts: `powershell -ExecutionPolicy Bypass -File .\install.ps1`. |
 | `server.py` | Entry point: starts the server and has the command-line options (`--configurar`, `--mostrar-acceso`, `--instalar-inicio`…). |
 | `ui.html` | The interface: a single page, with no dependencies. |
@@ -460,6 +461,7 @@ The project has automated tests that use a **simulated Claude Code** (`tests/fak
 | `test_voz.py` | Voice: engine according to the configuration, transcription with simulated Whisper, limits and audio protection |
 | `test_totp.py` | Second factor: RFC 6238 vectors, activation, login with form and with link/QR, code reuse, recovery |
 | `test_recordado.py` | Resuming the session: remembered device (once, expired, cancelled when closing or rotating, with 2FA), reasons on the sign-in page, QR code without duplicate sessions and saving the token in the password manager |
+| `test_emparejar.py` | Adding a device with a one-time QR code (once, cancelled, with 2FA, in the browser) and "Retry" on failed tasks |
 | `test_idioma.py` | English interface: dictionary, menu, language by browser and from the menu, login, variable texts, dictation and push alerts |
 | `test_browser.py` | In real Chromium: sync between tabs (one with SSE blocked), work indicator, sound, notifications with buttons, delete history, turn on 2FA, voice dictation, spoken replies, templates across devices, command autocomplete, Jira links, attached screenshots, parallel sessions and dialogs on short screens |
 
@@ -484,6 +486,7 @@ On GitHub they run by themselves on every push to `main` and `develop` and on ev
 - **Cookie** `HttpOnly` and `SameSite=Strict`, with protection against cross-site requests (CSRF) and security headers.
 - **Per-device session** (☰ → 🔐 Security): you see each connected device with its IP and last activity, and you can close one or all the others. The device is disconnected instantly. Each session lasts `SESSION_DAYS` days (30 by default) and the PC stores only its fingerprint (SHA-256), never the cookie.
 - **Remembered device:** if a device loses its session (it expired, the browser deleted the cookie…), it resumes it by itself, without the token. For that it keeps a key separate from the cookie, which works only once: it changes on every use, so a stolen copy stops working as soon as it's used (and the legitimate device asks for the token, saying why). With 2FA it also asks for the code. It expires after `DEVICE_DAYS` days without use (30; 0 = off), and is cancelled when that device is closed, when you sign out or when the token is rotated. In ☰ → 🔐 Security they're marked "remembered".
+- **Add a device** (☰ → 🔐 Security → "📲 Show QR code for another device"): a signed-in phone shows a **one-time** QR code and link that expire in 5 minutes, to sign in from a laptop or another phone without looking for the token. With 2FA it also asks for the code. Closing the QR code cancels it, and the audit log records who created it and which device used it.
 - **Save the token in the password manager** (☰ → 🔐 Security → "🔑 Save the token on this device"): the browser offers to save it in iCloud Keychain, Google or your password manager, with the username "Mando". The sign-in page fills it in too. That way, if a device loses its session, you can sign in without having the token at hand.
 - **The sign-in page says why** it asks for the token: the session was closed from another device, it expired, the token was rotated or the PC doesn't recognize it. On iPhone it reminds you that the home screen app and Safari keep separate sessions. Opening the link or QR code again on a device that already has a session doesn't open another one.
 - **Rotate the token** from the same panel: generates a new one and closes the other sessions. If you set `ACCESS_TOKEN` in `.env`, change it there.
@@ -502,7 +505,7 @@ Details:
 - The link or QR code with the token no longer gives direct access: it opens the page and asks for the code.
 - Each code works only once, and the phone's and PC's clocks must be right (±30 s is tolerated).
 - Turning it off asks for a current code.
-- **If you lose your phone**, stop the server on the PC and run `python server.py --desactivar-2fa`. Then turn it on again with the new phone.
+- **If you lose your phone**, stop the server on the PC and run `python server.py --disable-2fa`. Then turn it on again with the new phone.
 
 ### If you're on the office network
 - The office network is also "local": your coworkers would be on the same network. Use HTTPS and restrict `ALLOWED_NETS` to your subnet, or use it only from home.

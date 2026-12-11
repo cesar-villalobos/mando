@@ -111,6 +111,8 @@
   @media (prefers-reduced-motion:reduce){.msg.streaming::after{animation:none}}
   .user{align-self:flex-end;background:var(--user);border-color:transparent;white-space:pre-wrap}
   .tool,.info,.done{align-self:center;font-size:13px;color:var(--muted);text-align:center;max-width:100%}
+  .done .retry{font:inherit;font-size:13px;margin-left:6px;padding:3px 10px;border-radius:999px;border:1px solid var(--line);background:var(--panel);color:var(--text);cursor:pointer}
+  .done .retry:disabled{opacity:.5;cursor:default}
   .tool{font-family:ui-monospace,Menlo,monospace;font-size:12px}
   .error{border-color:var(--bad);color:var(--bad)}
   pre{background:rgba(127,127,127,.12);padding:8px;border-radius:8px;overflow-x:auto;font-size:13px;margin:6px 0;white-space:pre}
@@ -1239,9 +1241,9 @@ function renderIn(ev,live){
     case 'changes_undone': markUndone(ev.ref);break;
     case 'changes_committed': markCommitted(ev.ref,ev.sha);break;
     case 'task_end': if(live)alertDone(ev,ev.ok);break;
-    case 'info': add(div('info',esc(ev.text)),live);break;
+    case 'info': add(div('info',esc(ev.text)),live);if(live&&ev.text.startsWith('📲 ')&&$('#pairUrl')&&dlg.open){dlg.close();toast(ev.text)}break;
     case 'error': taskEnd(ev,{ok:false,duration:ev.duration});add(div('msg error','💥 '+esc(ev.text)),live);break;   // el aviso llega con task_end
-    case 'done': taskEnd(ev,{ok:ev.ok,duration:ev.duration,cost:ev.cost,tokens:ev.tokens});add(div('done',(ev.ok?'✅ Listo':'⚠️ Terminó con error')+(ev.duration?` · ${fmtElapsed(Math.round(ev.duration))}`:'')+(ev.cost?` · US$${ev.cost.toFixed(4)}`:'')+(ev.tokens?` · ${ktok(ev.tokens)} tokens`:'')),live);if(live)notify();break;   // el aviso de «terminó» llega con task_end, con los archivos cambiados
+    case 'done': taskEnd(ev,{ok:ev.ok,duration:ev.duration,cost:ev.cost,tokens:ev.tokens});add(div('done',(ev.ok?'✅ Listo':'⚠️ Terminó con error')+(ev.duration?` · ${fmtElapsed(Math.round(ev.duration))}`:'')+(ev.cost?` · US$${ev.cost.toFixed(4)}`:'')+(ev.tokens?` · ${ktok(ev.tokens)} tokens`:'')),live);if(!ev.ok)retryButton(ev);if(live)notify();break;   // el aviso de «terminó» llega con task_end, con los archivos cambiados
     case 'perm': renderPerm(ev,live);if(live&&!decided[ev.ref])ttsNotice(t((ev.tool==='ExitPlanMode'?'Claude propone un plan':'Claude necesita tu aprobación')+where(ev)+'.'));break;
     case 'question': renderQuestion(ev,live);if(live&&!decided[ev.ref])ttsNotice(t('Claude tiene una pregunta'+where(ev)+'.'));break;
     case 'decided': decided[ev.ref]=ev.label;closeCard(ev.ref,ev.label);closeNotif(ev.ref);break;
@@ -1545,6 +1547,9 @@ async function securityDialog(){
       <button class="danger" id="rotateToken">🔑 Rotar token de acceso</button>
     </div>
     <div id="tokenOut"></div>
+    <h4>📲 Agregar un dispositivo</h4>
+    <p class="note">Muestra un QR de un solo uso para entrar desde un notebook u otro teléfono, sin buscar el token.</p>
+    <div class="sec-actions"><button id="pairStart">📲 Mostrar QR para otro dispositivo</button></div>
     <h4>🔑 Token en el gestor de contraseñas</h4>
     <p class="note">Guárdalo en el llavero de iCloud, Google o tu gestor: si un dispositivo pierde la sesión, entras sin tener el token a mano.</p>
     <div class="sec-actions"><button id="saveAccess">🔑 Guardar el token en este dispositivo</button></div>
@@ -1561,6 +1566,7 @@ async function securityDialog(){
     <div class="sec-actions"><button class="danger" id="clearHistory">🧹 Borrar historial del chat</button></div>`);
   $('#openAudit').onclick=()=>auditDialog('');
   $('#saveAccess').onclick=()=>{location.href='/guardar-acceso'};
+  $('#pairStart').onclick=pairDialog;
   $('#totpBtn').onclick=()=>j.totp?totpDisable():totpSetup();
   $('#clearHistory').onclick=async()=>{
     if(!confirm('¿Borrar el historial del chat en todos los dispositivos?'))return;
@@ -1886,7 +1892,7 @@ function setCompact(on){
 // ---------- tareas de la pestaña: de tu mensaje al resultado ----------
 const tasksOf={};
 function taskStart(el,ev){
-  const t=ev.tab||activeTab;(tasksOf[t]=tasksOf[t]||[]).push({el,text:ev.text||'(captura)',ts:ev.ts,tab:t});
+  const t=ev.tab||activeTab;(tasksOf[t]=tasksOf[t]||[]).push({el,text:ev.text||'(captura)',ts:ev.ts,tab:t,images:(ev.images||[]).length>0});
 }
 function taskEnd(ev,data){
   const list=tasksOf[ev.tab||activeTab]; const last=list&&list[list.length-1]; if(!last)return;
@@ -1910,9 +1916,22 @@ function tasksDialog(){
 
 // Repetir o editar el último mensaje de la pestaña (también con ↑ en el cuadro vacío)
 const lastPrompt={};
+// Tarea que terminó con error: «↻ Reintentar» la vuelve a enviar tal cual (sin las capturas, como «Repetir»)
+function retryButton(ev){
+  const t=ev.tab||activeTab, task=(tasksOf[t]||[]).at(-1), line=log.lastElementChild;
+  if(!task||!task.el||!line||!line.classList.contains('done'))return;
+  const text=task.el.dataset.text; if(!text)return;
+  const b=document.createElement('button');b.type='button';b.className='retry';b.textContent='↻ Reintentar';
+  b.title='Vuelve a enviar la misma tarea';
+  b.onclick=async()=>{
+    if(await send(text)){b.disabled=true;if(task.images)toast('Las capturas no se reenvían: adjúntalas de nuevo si las necesitas')}
+  };
+  line.append(' ',b);
+}
 function userActions(m,ev){
   if(!ev.text)return;
   lastPrompt[ev.tab||activeTab]=ev.text;
+  m.dataset.text=ev.text; if((ev.images||[]).length)m.dataset.images='1';
   const box=m.parentNode; if(!box)return;
   box.querySelectorAll('.uactions').forEach(x=>x.remove());   // solo en el último
   const a=div('uactions','');
@@ -2738,6 +2757,26 @@ document.querySelectorAll('#menu [data-cmd]').forEach(b=>b.onclick=async()=>{
 function showDialog(html){$('#dlgBody').innerHTML=html;dlg.showModal();dlg.scrollTop=0}
 // Dispositivo recordado: la llave queda en este navegador (aparte de la cookie) y, si se pierde la sesión,
 // la página de entrada la usa para retomarla sin el token. El servidor entrega una nueva si hace falta.
+// Agregar un dispositivo: QR/enlace de un solo uso que vence en 5 minutos
+async function pairDialog(){
+  const r=await api('/api/cmd',{cmd:'pair_start',origin:location.origin});
+  if(!r.ok){toast(r.error||'No se pudo');return}
+  const end=Date.now()+r.ttl*1000;
+  showDialog(`<h3>📲 Agregar un dispositivo</h3>
+    <p class="note">Escanea el QR con la cámara del otro dispositivo, o abre el enlace en él. Sirve <b>una sola vez</b>, durante 5 minutos${r.totp?', y pedirá el código de la app de autenticación':''}.</p>
+    ${r.qr?`<img class="totp-qr" src="${esc(r.qr)}" alt="QR para agregar un dispositivo">`:''}
+    <p class="note"><span class="newtoken" id="pairUrl">${esc(r.url)}</span></p>
+    <div class="sec-actions"><button id="pairCopy">📋 Copiar enlace</button></div>
+    <p class="note" id="pairLeft"></p>
+    <p class="note">No lo compartas: quien lo abra primero entra a Mando.</p>`);
+  $('#pairCopy').onclick=async()=>{try{await navigator.clipboard.writeText(r.url);toast('Enlace copiado')}catch(_){toast('No se pudo copiar')}};
+  const tick=()=>{const left=Math.max(0,Math.round((end-Date.now())/1000));const el=$('#pairLeft');
+    if(!el||!dlg.open){clearInterval(iv);return}
+    el.textContent=left?`Vence en ${Math.floor(left/60)}:${String(left%60).padStart(2,'0')}`:'Venció: genera otro si lo necesitas';
+    if(!left){clearInterval(iv);$('#dlgBody .totp-qr')?.remove()}};
+  const iv=setInterval(tick,1000);tick();
+  dlg.addEventListener('close',()=>{clearInterval(iv);api('/api/cmd',{cmd:'pair_cancel',arg:r.id})},{once:true});
+}
 async function ensureDeviceKey(){
   let have=false;try{have=!!localStorage.getItem('cr_dk')}catch(_){return}
   const r=await api('/api/cmd',{cmd:'device_key',have});

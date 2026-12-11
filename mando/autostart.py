@@ -19,6 +19,7 @@ from pathlib import Path
 from xml.sax.saxutils import escape
 
 from .config import APP_DIR, GATEWAY_VARS
+from .consola import _
 
 NAME = "Mando"
 LABEL = "com.mando.server"           # macOS
@@ -178,7 +179,7 @@ def remove_legacy() -> bool:
         run(["schtasks", "/End", "/TN", LEGACY["windows"]], check=False)
         run(["schtasks", "/Delete", "/TN", LEGACY["windows"], "/F"], check=False)
         f.unlink(missing_ok=True)
-    print("🧹 Se quitó el arranque automático anterior («Claude Remoto»).")
+    print(_("🧹 Se quitó el arranque automático anterior («Claude Remoto»)."))
     return True
 
 
@@ -189,7 +190,7 @@ def install() -> int:
     f.parent.mkdir(parents=True, exist_ok=True)
     if sysname == "linux":
         if not shutil.which("systemctl") and not os.getenv("CR_AUTOSTART_DRYRUN"):
-            print("No se encontró systemd (systemctl). Configura el arranque con tu gestor de sesión.")
+            print(_("No se encontró systemd (systemctl). Configura el arranque con tu gestor de sesión."))
             return 1
         f.write_text(systemd_unit())
         run(["systemctl", "--user", "daemon-reload"])
@@ -203,17 +204,18 @@ def install() -> int:
         f.write_text(windows_task_xml(), encoding="utf-16")
         run(["schtasks", "/Create", "/TN", TASK, "/XML", str(f), "/F"])
         run(["schtasks", "/Run", "/TN", TASK], check=False)
-    print(f"✅ Arranque automático instalado ({ {'linux': 'systemd de usuario', 'macos': 'LaunchAgent', 'windows': 'Programador de tareas'}[sysname] }).")
-    print(f"   Se inicia al iniciar sesión, desde {APP_DIR}, con {python_exe(sysname == 'windows')}.")
-    print(f"   Registro: {LOG_FILE}")
-    print("   Para ver la dirección y el QR:  python server.py --mostrar-acceso")
+    how = {"linux": "systemd de usuario", "macos": "LaunchAgent", "windows": "Programador de tareas"}[sysname]
+    print(_("✅ Arranque automático instalado ({how}).", how=_(how)))
+    print(_("   Se inicia al iniciar sesión, desde {dir}, con {python}.", dir=APP_DIR, python=python_exe(sysname == "windows")))
+    print(_("   Registro: {log}", log=LOG_FILE))
+    print(_("   Para ver la dirección y el QR:  python server.py --mostrar-acceso"))
     if sysname == "linux":
-        print("   Para que arranque aunque no inicies sesión:  loginctl enable-linger $USER")
+        print(_("   Para que arranque aunque no inicies sesión:  loginctl enable-linger $USER"))
     missing = env_warnings()
     if missing:
-        print("\n⚠️  Estas variables están en tu terminal pero no en .env, y el arranque automático no las verá:")
+        print(_("\n⚠️  Estas variables están en tu terminal pero no en .env, y el arranque automático no las verá:"))
         print("   " + ", ".join(missing))
-        print("   Cópialas a .env (en la carpeta del proyecto) y reinicia el servicio.")
+        print(_("   Cópialas a .env (en la carpeta del proyecto) y reinicia el servicio."))
     return 0
 
 
@@ -232,17 +234,17 @@ def uninstall() -> int:
         run(["schtasks", "/End", "/TN", TASK], check=False)
         run(["schtasks", "/Delete", "/TN", TASK, "/F"], check=False)
         f.unlink(missing_ok=True)
-    print("Arranque automático quitado. El servidor ya no se iniciará solo.")
+    print(_("Arranque automático quitado. El servidor ya no se iniciará solo."))
     return 0
 
 
 def status() -> int:
     sysname, f = system(), target_file()
     installed = f.exists()
-    print(f"Arranque automático: {'instalado' if installed else 'no instalado'} ({f})")
+    print(_("Arranque automático: {state} ({f})", state=_("instalado" if installed else "no instalado"), f=f))
     if legacy_file().exists():
-        print("⚠️  Sigue instalado el arranque automático de «Claude Remoto» (nombre anterior). "
-              "Para reemplazarlo: python server.py --instalar-inicio")
+        print(_("⚠️  Sigue instalado el arranque automático de «Claude Remoto» (nombre anterior). "
+                "Para reemplazarlo: python server.py --instalar-inicio"))
     if installed:
         cmd = {"linux": ["systemctl", "--user", "is-active", UNIT],
                "macos": ["launchctl", "print", f"gui/{os.getuid() if hasattr(os, 'getuid') else 501}/{LABEL}"],
@@ -251,5 +253,5 @@ def status() -> int:
         out = (r.stdout or "").strip()
         if out:
             print("\n".join(out.splitlines()[:6]))
-        print(f"Registro: {LOG_FILE}")
+        print(_("Registro: {log}", log=LOG_FILE))
     return 0
