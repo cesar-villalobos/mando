@@ -20,6 +20,7 @@ from . import (
     export_md,
     gitops,
     jira,
+    pairing,
     push,
     rule_suggest,
     schedules,
@@ -328,6 +329,19 @@ async def api_cmd(body: dict[str, Any]) -> tuple[int, dict]:
         current = (req.get("session") or {}).get("id")
         return 200, {"sessions": SESSIONS.listing(current), "days": SESSION_DAYS, "totp": totp_enabled(),
                      "device_days": DEVICE_DAYS}
+    elif cmd == "pair_start":
+        # QR o enlace de un solo uso para entrar desde otro dispositivo sin el token
+        origin = str(body.get("origin") or "")
+        if not pairing.ORIGIN_RE.match(origin):
+            return 400, {"error": "Dirección no válida"}
+        me = (REQUEST.get() or {}).get("session") or {}
+        code, info = pairing.create(me.get("label", ""), me.get("id", ""))
+        url = f"{origin}/?pair={code}"
+        audit("pair_created", pair=info["id"])
+        return 200, {"ok": True, "id": info["id"], "url": url, "qr": qr_svg_data(url), "ttl": pairing.PAIR_TTL,
+                     "totp": totp_enabled()}
+    elif cmd == "pair_cancel":
+        return 200, {"ok": True, "cancelled": pairing.cancel(str(arg))}
     elif cmd == "device_key":
         # Llave de «dispositivo recordado»: el navegador la guarda aparte de la cookie. Se entrega una nueva si este
         # dispositivo no tiene (o el navegador perdió la suya); la anterior deja de servir.

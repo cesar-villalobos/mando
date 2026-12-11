@@ -9,6 +9,10 @@
 $ErrorActionPreference = "Stop"
 Set-Location -Path $PSScriptRoot
 
+# Idioma: MANDO_LANG=es|en o el de Windows (español si empieza por «es»)
+$es = if ($env:MANDO_LANG) { $env:MANDO_LANG -like "es*" } else { (Get-Culture).Name -like "es*" }
+function Say($spanish, $english) { if ($es) { Write-Host $spanish } else { Write-Host $english } }
+
 # Python 3.10 o más nuevo: el lanzador «py -3» si está, si no «python»
 $py = $null
 foreach ($cand in @(@("py", "-3"), @("python"))) {
@@ -19,22 +23,27 @@ foreach ($cand in @(@("py", "-3"), @("python"))) {
     }
 }
 if (-not $py) {
-    Write-Host "❌ Se necesita Python 3.10 o más nuevo: https://www.python.org/downloads/ (marca «Add python.exe to PATH»)"
+    Say "❌ Se necesita Python 3.10 o más nuevo: https://www.python.org/downloads/ (marca «Add python.exe to PATH»)" `
+        "❌ Python 3.10 or newer is required: https://www.python.org/downloads/ (check “Add python.exe to PATH”)"
     exit 1
 }
-Write-Host "🐍 Usando $($py -join ' ')"
+Say "🐍 Usando $($py -join ' ')" "🐍 Using $($py -join ' ')"
 
 if (-not (Test-Path ".venv\Scripts\python.exe")) {
-    Write-Host "📦 Creando el entorno .venv…"
+    Say "📦 Creando el entorno .venv…" "📦 Creating the .venv environment…"
     $rest = @($py | Select-Object -Skip 1)
     & $py[0] @rest -m venv .venv
-    if ($LASTEXITCODE -ne 0) { Write-Host "❌ No se pudo crear el entorno .venv"; exit 1 }
+    if ($LASTEXITCODE -ne 0) { Say "❌ No se pudo crear el entorno .venv" "❌ Couldn't create the .venv environment"; exit 1 }
 }
 
-Write-Host "📥 Instalando dependencias…"
+Say "📥 Instalando dependencias…" "📥 Installing dependencies…"
 & .venv\Scripts\python.exe -m pip install -q --upgrade pip
 & .venv\Scripts\python.exe -m pip install -q -r requirements.txt
-if ($LASTEXITCODE -ne 0) { Write-Host "❌ No se pudieron instalar las dependencias (revisa la conexión o el proxy)"; exit 1 }
+if ($LASTEXITCODE -ne 0) {
+    Say "❌ No se pudieron instalar las dependencias (revisa la conexión o el proxy)" `
+        "❌ Couldn't install the dependencies (check the connection or the proxy)"
+    exit 1
+}
 
 & .venv\Scripts\python.exe server.py --configurar @args
 exit $LASTEXITCODE

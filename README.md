@@ -36,7 +36,7 @@ Celular (navegador) ──Wi-Fi local──▶ tu PC :8765 ──▶ Claude Code
 Claude Code sigue necesitando acceso a internet para hablar con la API de Claude (o con el gateway de IA de tu empresa, si usas uno) y con los servidores MCP que tengas configurados. Lo que queda **solo en la red local** es la conexión entre el celular y tu PC.
 
 ## Idioma
-La interfaz está en **español e inglés**. Por defecto sigue el idioma del navegador (español si el navegador está en español, inglés en los demás casos), y se cambia en cada dispositivo en ☰ → 🌐 Idioma. El idioma también se aplica a la página de inicio de sesión, a los avisos con la app cerrada y al dictado con Whisper. Las guías de `docs/` y los mensajes de la consola del servidor están en español.
+La interfaz está en **español e inglés**. Por defecto sigue el idioma del navegador (español si el navegador está en español, inglés en los demás casos), y se cambia en cada dispositivo en ☰ → 🌐 Idioma. El idioma también se aplica a la página de inicio de sesión, a los avisos con la app cerrada y al dictado con Whisper. La consola (instalador, configuración guiada, banner con el QR, arranque automático y opciones de `server.py`) sale en el idioma del sistema; se fija con `MANDO_LANG=es` o `en` en el `.env`, y la configuración guiada lo deja anotado. Las guías de `docs/` y el registro detallado del servidor están en español.
 
 ## Qué incluye
 - Chat con Claude Code y Markdown, con **respuestas en tiempo real**: el texto aparece mientras Claude lo escribe, con un cursor parpadeante, y se ve igual en todos los dispositivos aunque te conectes a mitad de la respuesta. Se desactiva con `STREAM_TEXT=0`.
@@ -67,6 +67,7 @@ La interfaz está en **español e inglés**. Por defecto sigue el idioma del nav
 - **Chat compacto** (☰ → 🧹): las acciones seguidas de Claude («Read…», «Grep…») se agrupan en una línea «🔧 N acciones» que se despliega al tocarla. Se recuerda en cada dispositivo.
 - **Tareas de esta pestaña** (☰ → 📋): lista las tareas, de la más nueva a la más antigua, con su resultado, duración, costo y archivos cambiados. Al tocar una, el chat va a esa parte.
 - **Repetir o editar el último mensaje:** bajo tu último mensaje aparecen «✏️ Editar» (lo copia al cuadro) y «↻ Repetir». Con el cuadro vacío, ↑ también lo trae.
+- **Reintentar una tarea que falló:** la línea «⚠️ Terminó con error» trae «↻ Reintentar», que vuelve a enviar la misma tarea (sin las capturas).
 - **Uso del contexto:** la barra de la pestaña muestra cuánto de la ventana de contexto ocupa la conversación (📚, en ámbar desde el 70 % y en rojo desde el 85 %). Al pasar el 80 % avisa una vez, y al tocarlo ofrece compactar (`/compact`) o empezar una conversación nueva.
 - **Mencionar archivos con @:** al escribir «@» en el cuadro aparece la lista de archivos de la carpeta de la pestaña (los de git, sin los ignorados; o la carpeta, sin `node_modules` y similares). Se filtra al escribir, incluso con letras salteadas («srcap» encuentra `src/app.py`).
 - **Commit desde el resumen de cambios:** en un repositorio git, «✔️ Hacer commit» commitea solo los archivos de esa tarea (lo demás que tengas sin commit no se toca), con un mensaje propuesto que puedes editar. Opcionalmente los sube y abre un pull request con `gh`, en una rama nueva si estás en la principal. Usa tu configuración de git y tus credenciales; si falta alguna, muestra el error de git.
@@ -183,7 +184,7 @@ El instalador busca Python 3.10 o más nuevo, crea el entorno `.venv`, instala l
 
 Al final muestra el **QR** para abrir Mando en el celular.
 
-Se puede volver a correr para **actualizar** (después de `git pull`): reinstala las dependencias y mantiene tu configuración. La configuración guiada también se puede abrir con `python server.py --configurar`. Para usarla sin preguntas, por ejemplo en un script: `./install.sh --si --carpeta ~/proyectos/app --puerto 8765` (`--sin-inicio` para no instalar el arranque automático, `--voz` para instalar el dictado).
+Se puede volver a correr para **actualizar** (después de `git pull`): reinstala las dependencias y mantiene tu configuración. La configuración guiada también se puede abrir con `python server.py --configurar`. Para usarla sin preguntas, por ejemplo en un script: `./install.sh --si --carpeta ~/proyectos/app --puerto 8765` (`--sin-inicio` para no instalar el arranque automático, `--voz` para instalar el dictado). Cada opción tiene también su nombre en inglés (`--yes --folder … --port … --no-autostart --voice`; y en `server.py`: `--setup`, `--show-access`, `--install-autostart`…).
 
 <details><summary>Instalación manual, paso a paso</summary>
 
@@ -462,6 +463,7 @@ El proyecto tiene pruebas automáticas que usan un **Claude Code simulado** (`te
 | `test_voz.py` | Voz: motor según la configuración, transcripción con Whisper simulado, límites y protección del audio |
 | `test_totp.py` | Segundo factor: vectores del RFC 6238, activación, login con formulario y con enlace/QR, reutilización de códigos, recuperación |
 | `test_recordado.py` | Retomar la sesión: dispositivo recordado (una vez, vencida, anulada al cerrar o rotar, con 2FA), motivos en la página de entrada, el QR sin sesiones duplicadas y guardar el token en el gestor |
+| `test_emparejar.py` | Agregar un dispositivo con QR de un solo uso (una vez, cancelado, con 2FA, en el navegador) y «Reintentar» en las tareas fallidas |
 | `test_idioma.py` | Interfaz en inglés: diccionario, menú, idioma según el navegador y desde el menú, login, textos variables, dictado y avisos push |
 | `test_browser.py` | En Chromium real: sincronización entre pestañas (una con SSE bloqueado), indicador de trabajo, sonido, notificaciones con botones, borrar historial, activar 2FA, dictado por voz, respuestas habladas, plantillas entre dispositivos, autocompletado de comandos, enlaces a Jira, capturas adjuntas, sesiones en paralelo y diálogos en pantalla baja |
 
@@ -486,6 +488,7 @@ En GitHub se ejecutan solas en cada push a `main` y `develop` y en cada pull req
 - **Cookie** `HttpOnly` y `SameSite=Strict`, con protección contra peticiones de otros sitios (CSRF) y cabeceras de seguridad.
 - **Sesión por dispositivo** (☰ → 🔐 Seguridad): ves cada dispositivo conectado con su IP y última actividad, y puedes cerrar uno o todos los demás. El dispositivo se desconecta al instante. Cada sesión dura `SESSION_DAYS` días (30 por defecto) y en el PC solo se guarda su huella (SHA-256), nunca la cookie.
 - **Dispositivo recordado:** si un dispositivo pierde la sesión (venció, el navegador borró la cookie…), la retoma solo, sin el token. Para eso guarda una llave aparte de la cookie, que sirve una sola vez: se cambia en cada uso, así que una copia robada deja de funcionar apenas se usa (y el dispositivo legítimo pide el token, avisando por qué). Con 2FA también pide el código. Vence tras `DEVICE_DAYS` días sin usarse (30; 0 = desactivado), y se anula al cerrar ese dispositivo, al cerrar sesión o al rotar el token. En ☰ → 🔐 Seguridad se ven marcados como «recordado».
+- **Agregar un dispositivo** (☰ → 🔐 Seguridad → «📲 Mostrar QR para otro dispositivo»): un teléfono con sesión muestra un QR y un enlace de **un solo uso** que vence en 5 minutos, para entrar desde un notebook u otro teléfono sin buscar el token. Con 2FA también pide el código. Cerrar el QR lo anula, y la auditoría registra quién lo creó y desde qué dispositivo se usó.
 - **Guardar el token en el gestor de contraseñas** (☰ → 🔐 Seguridad → «🔑 Guardar el token en este dispositivo»): el navegador ofrece guardarlo en el llavero de iCloud, Google o tu gestor, con el usuario «Mando». La página de entrada también lo rellena. Así, si un dispositivo pierde la sesión, entras sin tener el token a mano.
 - **La página de entrada dice por qué** pide el token: la sesión se cerró desde otro dispositivo, venció, se rotó el token o el PC no la reconoce. En iPhone recuerda que la app de la pantalla de inicio y Safari guardan la sesión por separado. Volver a abrir el enlace o el QR en un dispositivo que ya tiene sesión no abre otra.
 - **Rotar el token** desde el mismo panel: genera uno nuevo y cierra las demás sesiones. Si definiste `ACCESS_TOKEN` en `.env`, cámbialo ahí.

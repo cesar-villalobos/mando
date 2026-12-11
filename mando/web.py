@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
-from . import push
+from . import pairing, push
 from .agent import AGENTS, global_status
 from .api import ROUTES
 from .attachments import MAX_UPLOAD
@@ -176,6 +176,38 @@ async def read_head(reader: asyncio.StreamReader):
 
 async def read_body(reader: asyncio.StreamReader, length: int, timeout: float = 15) -> bytes:
     return await asyncio.wait_for(reader.readexactly(length), timeout=timeout) if length else b""
+
+
+PAIR_EXPIRED = ("El código para agregar este dispositivo venció o ya se usó: genera otro desde un dispositivo con "
+                "sesión (☰ → 🔐 Seguridad → Agregar un dispositivo).")
+
+
+async def pair_device(writer: asyncio.StreamWriter, headers: dict[str, str], code: str, ip: str) -> None:
+    """Enlace/QR de un solo uso creado desde otro dispositivo con sesión."""
+    html = "text/html; charset=utf-8"
+    nocache = {"Referrer-Policy": "no-referrer"}
+    if is_authed(headers, ip):   # ya tiene sesión: no se gasta el código
+        writer.write(http_response(303, headers={"Location": "/"}))
+        return
+    device = ua_label(headers.get("user-agent", ""))
+    if too_many_failures(ip):
+        writer.write(http_response(429, login_page("Demasiados intentos. Espera 10 minutos."), html))
+        return
+    info = pairing.use(code)
+    if not info:
+        record_failure(ip)
+        audit("login_failed", ip=ip, device=device, via="agregar dispositivo", reason="código vencido o usado")
+        writer.write(http_response(401, login_page(why=PAIR_EXPIRED, resume=False), html, nocache))
+        return
+    via = f"agregado desde {info['by']}"
+    if totp_enabled():   # también hace falta el código de la app de autenticación
+        ticket = new_ticket(ip)
+        LOGIN_TICKETS[ticket]["via"] = via + " + 2FA"
+        writer.write(http_response(200, login_page(ticket=ticket), html, nocache))
+        return
+    FAILED_LOGINS.pop(ip, None)
+    HUB.emit("info", text=f"📲 Dispositivo agregado: {device}")
+    writer.write(http_response(303, headers={"Location": "/", "Set-Cookie": start_session(ip, headers, via)}))
 
 
 async def resume_device(writer: asyncio.StreamWriter, headers: dict[str, str], body: bytes, ip: str) -> None:
@@ -348,12 +380,14 @@ async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> 
                 if totp_verify(code):
                     del LOGIN_TICKETS[ticket]
                     FAILED_LOGINS.pop(ip, None)
-                    via = "enlace/QR + 2FA"
+                    via = t.get("via") or "enlace/QR + 2FA"
                     if t.get("key"):   # dispositivo recordado: la llave se gasta recién ahora, con el código bien
                         if not SESSIONS.use_key(t["key"]):
                             writer.write(http_response(401, login_page(why=SESSIONS.why(t["key"], "key")), html))
                             return
                         via = "dispositivo recordado + 2FA"
+                    elif via.startswith("agregado desde"):
+                        HUB.emit("info", text=f"📲 Dispositivo agregado: {ua_label(headers.get('user-agent', ''))}")
                     writer.write(http_response(303, headers={"Location": "/", "Set-Cookie": start_session(ip, headers, via)}))
                     return
                 record_failure(ip)
@@ -385,6 +419,10 @@ async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> 
 
         if path == "/" and method == "GET":
             # Enlace directo con ?token=… (p. ej. desde el QR): guarda cookie y limpia la URL
+            pair = parse_qs(url.query).get("pair", [""])[0][:64]
+            if pair:
+                await pair_device(writer, headers, pair, ip)
+                return
             token = parse_qs(url.query).get("token", [""])[0]
             if token and token_ok(token) and is_authed(headers, ip):
                 # El dispositivo ya tiene sesión: se reusa (escanear el QR otra vez no acumula sesiones)

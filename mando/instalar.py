@@ -25,6 +25,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from .consola import LANG, _
+
 APP_DIR = Path(__file__).resolve().parent.parent
 GATEWAY_HINTS = ("ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_CUSTOM_HEADERS",
                  "ANTHROPIC_MODEL", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "AWS_REGION",
@@ -44,19 +46,20 @@ class Wizard:
     # -- preguntas ------------------------------------------------------------
     def ask(self, question: str, default: str) -> str:
         if not self.interactive:
-            print(f"   {question}: {default}")
+            print(f"   {_(question)}: {default}")
             return default
         try:
-            ans = input(f"   {question} [{default}]: ").strip()
+            ans = input(f"   {_(question)} [{default}]: ").strip()
         except EOFError:
             ans = ""
         return ans or default
 
     def yes(self, question: str, default: bool) -> bool:
+        question = _(question)
         if not self.interactive:
-            print(f"   {question} {'sí' if default else 'no'}")
+            print(f"   {question} {_('sí') if default else 'no'}")
             return default
-        opts = "S/n" if default else "s/N"
+        opts = _("S/n" if default else "s/N")
         try:
             ans = input(f"   {question} [{opts}]: ").strip().lower()
         except EOFError:
@@ -65,43 +68,45 @@ class Wizard:
 
     # -- pasos ----------------------------------------------------------------
     def check(self) -> bool:
-        print("\n1/4 · Revisando el equipo")
+        print(_("\n1/4 · Revisando el equipo"))
         ok = sys.version_info >= (3, 10)
-        print(f"   {'✅' if ok else '❌'} Python {sys.version.split()[0]}" + ("" if ok else " (se necesita 3.10 o más nuevo)"))
+        print(f"   {'✅' if ok else '❌'} Python {sys.version.split()[0]}" + ("" if ok else _(" (se necesita 3.10 o más nuevo)")))
         try:
             import claude_agent_sdk  # noqa: F401
-            print("   ✅ claude-agent-sdk instalado")
+            print(_("   ✅ claude-agent-sdk instalado"))
         except ImportError:
-            print("   ❌ Falta claude-agent-sdk: corre  pip install -r requirements.txt  (o ./install.sh)")
+            print(_("   ❌ Falta claude-agent-sdk: corre  pip install -r requirements.txt  (o ./install.sh)"))
             ok = False
         cli = shutil.which("claude")
-        print(f"   {'✅' if cli else 'ℹ️ '} Claude Code {'en ' + cli if cli else 'no está en el PATH: Mando usa el que trae claude-agent-sdk'}")
+        where = _("en {cli}", cli=cli) if cli else _("no está en el PATH: Mando usa el que trae claude-agent-sdk")
+        print(f"   {'✅' if cli else 'ℹ️ '} Claude Code {where}")
         if shutil.which("codex"):
-            print("   ✅ Codex CLI encontrado: podrás elegirlo al crear una pestaña")
+            print(_("   ✅ Codex CLI encontrado: podrás elegirlo al crear una pestaña"))
         if shutil.which("git"):
-            print("   ✅ git encontrado (resumen de cambios, deshacer y commit)")
+            print(_("   ✅ git encontrado (resumen de cambios, deshacer y commit)"))
         return ok
 
     def write_env(self) -> None:
-        print("\n2/4 · Configuración (.env)")
+        print(_("\n2/4 · Configuración (.env)"))
         f = env_file()
         if f.exists():
-            print(f"   ✅ Ya tienes {f}: se mantiene tal cual. (Para cambiar algo, edítalo y reinicia Mando.)")
+            print(_("   ✅ Ya tienes {f}: se mantiene tal cual. (Para cambiar algo, edítalo y reinicia Mando.)", f=f))
             return
         home = Path.home()
         default_dir = self.args.carpeta or str(next((p for p in (home / "proyectos", home / "projects", home / "code")
                                                      if p.is_dir()), home))
         workdir = Path(self.ask("Carpeta del proyecto con el que trabajarás", default_dir)).expanduser()
-        if not workdir.is_dir() and self.yes(f"{workdir} no existe. ¿Crearla?", True):
+        if not workdir.is_dir() and self.yes(_("{workdir} no existe. ¿Crearla?", workdir=workdir), True):
             workdir.mkdir(parents=True, exist_ok=True)
         parent = workdir.parent if workdir.parent != home and home in workdir.parents else workdir
         roots = self.args.raiz or self.ask("Carpetas que podrás elegir desde el celular (separadas por coma)", str(parent))
         port = self.args.puerto or self.ask("Puerto", str(free_port(8765)))
-        values = {"CLAUDE_WORKDIR": str(workdir), "ALLOWED_ROOTS": roots, "PORT": str(port)}
+        # El idioma de la consola queda fijo en el .env: el arranque automático no ve el de la terminal
+        values = {"CLAUDE_WORKDIR": str(workdir), "ALLOWED_ROOTS": roots, "PORT": str(port), "MANDO_LANG": LANG}
         found = [k for k in GATEWAY_HINTS if os.environ.get(k)]
         if found:
-            print(f"   Encontré en tu terminal: {', '.join(found)}")
-            print("   (el arranque automático no ve las variables de la terminal; en .env sí las tendrá)")
+            print(_("   Encontré en tu terminal: {found}", found=", ".join(found)))
+            print(_("   (el arranque automático no ve las variables de la terminal; en .env sí las tendrá)"))
             if self.yes("¿Copiarlas al .env?", True):
                 values.update({k: os.environ[k] for k in found})
         text = fill_env((APP_DIR / ".env.example").read_text(encoding="utf-8"), values)
@@ -110,25 +115,25 @@ class Wizard:
             f.chmod(0o600)
         except OSError:
             pass
-        print(f"   ✅ Creado {f} (solo tu usuario puede leerlo)")
+        print(_("   ✅ Creado {f} (solo tu usuario puede leerlo)", f=f))
         if os.environ.get("ANTHROPIC_AUTH_TOKEN") or os.environ.get("ANTHROPIC_API_KEY"):
-            print("   ℹ️  Contiene tu clave del gateway: no lo compartas ni lo subas a git (ya está en .gitignore).")
+            print(_("   ℹ️  Contiene tu clave del gateway: no lo compartas ni lo subas a git (ya está en .gitignore)."))
 
     def voice(self) -> None:
-        print("\n3/4 · Dictado por voz (opcional)")
+        print(_("\n3/4 · Dictado por voz (opcional)"))
         want = self.args.voz or self.yes("¿Instalar el dictado con Whisper en este PC? (≈ 200 MB; el audio no sale de tu red)", False)
         if not want:
-            print("   Puedes instalarlo después con  pip install -r requirements-voz.txt")
+            print(_("   Puedes instalarlo después con  pip install -r requirements-voz.txt"))
             return
         r = subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-r", str(APP_DIR / "requirements-voz.txt")],
                            check=False)
-        print("   ✅ Dictado con Whisper instalado" if r.returncode == 0 else
-              "   ⚠️  No se pudo instalar (revisa la conexión o el proxy); Mando funciona igual sin él.")
+        print(_("   ✅ Dictado con Whisper instalado" if r.returncode == 0 else
+                "   ⚠️  No se pudo instalar (revisa la conexión o el proxy); Mando funciona igual sin él."))
 
     def autostart(self) -> bool:
-        print("\n4/4 · Arranque automático")
+        print(_("\n4/4 · Arranque automático"))
         if self.args.sin_inicio or not self.yes("¿Que Mando se inicie solo cada vez que inicias sesión en este PC?", True):
-            print("   Para iniciarlo a mano:  python server.py   (desde esta carpeta, con el entorno .venv)")
+            print(_("   Para iniciarlo a mano:  python server.py   (desde esta carpeta, con el entorno .venv)"))
             return False
         r = run_server("--instalar-inicio")
         return r == 0
@@ -146,7 +151,7 @@ def fill_env(template: str, values: dict[str, str]) -> str:
             out.append(line)
     extra = [f"{k}={quote(v)}" for k, v in values.items() if k not in done]
     if extra:
-        out += ["", "# ---------- Copiado de tu terminal al configurar ----------", *extra]
+        out += ["", _("# ---------- Copiado de tu terminal al configurar ----------"), *extra]
     return "\n".join(out) + "\n"
 
 
@@ -171,27 +176,28 @@ def run_server(*args: str) -> int:
 
 
 def main(argv: list[str]) -> int:
-    p = argparse.ArgumentParser(prog="server.py --configurar", description="Configuración guiada de Mando")
-    p.add_argument("--configurar", action="store_true", help=argparse.SUPPRESS)
-    p.add_argument("--si", action="store_true", help="acepta lo propuesto sin preguntar")
-    p.add_argument("--carpeta", help="carpeta del proyecto (CLAUDE_WORKDIR)")
-    p.add_argument("--raiz", help="carpetas permitidas (ALLOWED_ROOTS)")
-    p.add_argument("--puerto", type=int, help="puerto del servidor")
-    p.add_argument("--sin-inicio", action="store_true", help="no instala el arranque automático")
-    p.add_argument("--voz", action="store_true", help="instala el dictado con Whisper")
+    # Cada opción tiene también su nombre en inglés (--yes, --folder, --roots, --port, --no-autostart, --voice)
+    p = argparse.ArgumentParser(prog="server.py --configurar", description=_("Configuración guiada de Mando"))
+    p.add_argument("--configurar", "--setup", action="store_true", help=argparse.SUPPRESS)
+    p.add_argument("--si", "--yes", action="store_true", help=_("acepta lo propuesto sin preguntar"))
+    p.add_argument("--carpeta", "--folder", help=_("carpeta del proyecto (CLAUDE_WORKDIR)"))
+    p.add_argument("--raiz", "--roots", help=_("carpetas permitidas (ALLOWED_ROOTS)"))
+    p.add_argument("--puerto", "--port", type=int, help=_("puerto del servidor"))
+    p.add_argument("--sin-inicio", "--no-autostart", action="store_true", help=_("no instala el arranque automático"))
+    p.add_argument("--voz", "--voice", action="store_true", help=_("instala el dictado con Whisper"))
     args = p.parse_args(argv)
-    print("🛠️  Mando · configuración guiada" + ("" if sys.stdin.isatty() and not args.si else " (sin preguntas)"))
+    print(_("🛠️  Mando · configuración guiada") + ("" if sys.stdin.isatty() and not args.si else _(" (sin preguntas)")))
     w = Wizard(args)
     if not w.check():
-        print("\n❌ Corrige lo de arriba y vuelve a correr la configuración.")
+        print(_("\n❌ Corrige lo de arriba y vuelve a correr la configuración."))
         return 1
     w.write_env()
     w.voice()
     started = w.autostart()
     print("\n" + "─" * 64)
-    print("🎉 Listo. Escanea el QR con el celular (en la misma red Wi-Fi o por la VPN):")
+    print(_("🎉 Listo. Escanea el QR con el celular (en la misma red Wi-Fi o por la VPN):"))
     run_server("--mostrar-acceso")
     if not started:
-        print("\nInicia el servidor con:  python server.py")
-    print("Dentro de Mando, ☰ → ❓ Ayuda y guía explica cada función.")
+        print(_("\nInicia el servidor con:  python server.py"))
+    print(_("Dentro de Mando, ☰ → ❓ Ayuda y guía explica cada función."))
     return 0

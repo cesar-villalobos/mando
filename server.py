@@ -20,10 +20,14 @@ Uso:
     python server.py --mostrar-acceso  # enlace con token y QR, sin iniciar
     python server.py --desactivar-2fa  # quita el segundo factor (si perdiste el teléfono)
     python server.py --configurar      # configuración guiada (.env, voz, arranque automático, QR)
+
+Cada opción tiene también su nombre en inglés: --setup, --show-access, --install-autostart,
+--remove-autostart, --autostart-status, --disable-2fa. La consola sale en el idioma del sistema
+(o el de MANDO_LANG=es|en).
 """
 import sys
 
-if __name__ == "__main__" and "--configurar" in sys.argv[1:]:
+if __name__ == "__main__" and ({"--configurar", "--setup"} & set(sys.argv[1:])):
     # antes de cargar la configuración: es la que crea el .env
     from mando.instalar import main as configurar
 

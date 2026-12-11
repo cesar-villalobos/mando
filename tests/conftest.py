@@ -34,7 +34,7 @@ def clean_env(tmp: Path, **extra: str) -> dict[str, str]:
            if not k.upper().endswith("_PROXY") and k not in ("ACCESS_TOKEN", "MCP_SERVERS", "ATLASSIAN_MCP_URL")}
     env.update(CR_NO_DOTENV="1", ACCESS_TOKEN=TOKEN, STATE_FILE=str(tmp / "state.json"),
                CLAUDE_WORKDIR=str(tmp), ALLOWED_ROOTS=str(tmp), BIND_HOST="127.0.0.1",
-               PYTHONUNBUFFERED="1", HOME=str(tmp))
+               PYTHONUNBUFFERED="1", HOME=str(tmp), MANDO_LANG="es")
     env.update(extra)
     return env
 
